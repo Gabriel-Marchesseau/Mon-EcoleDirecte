@@ -29,7 +29,10 @@ bump-version.sh             # Incrémente le numéro de version — à lancer un
 install.sh / run.sh         # Installeur et lanceur Android/Termux (cf. section « Démarrage automatique sous Termux »)
 install.ps1                 # Script d'installation PowerShell (configure hosts + portproxy)
 run.ps1                     # Script de lancement PowerShell (cf. section « run.ps1 — détecter le proxy… »)
-test/run-ps1.test.js        # Tests statiques de run.ps1 — `npm test` (node --test)
+register-protocol.ps1       # Inscrit (ou retire, -Remove) le protocole mon-ecoledirecte-start:// dans HKCU (bouton « Démarrer le serveur » de la page d'attente, Windows)
+test/run-ps1.test.js        # Tests de run.ps1 — `npm test` (node --test)
+test/register-protocol.test.js  # Vrai script sur une clé HKCU temporaire
+test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 Installer_Mon_EcoleDirecte.bat
 Lancer_Mon_EcoleDirecte.bat
 CLAUDE.md                   # Ce fichier
@@ -184,7 +187,8 @@ Fix : un wrapper de `window.fetch` (`app.js`, près de `silentReauth`) intercept
 Certains messages portent `color:#000 !important` inline, que la feuille de style ne peut pas surcharger. `renderMessageContent()` retire `color`/`background` des styles inline après `innerHTML` ; la règle CSS de `#msg-dialog-content` vise `*` (pas seulement div/p/span).
 
 ### PWA — page d'attente du service worker : bouton Termux affiché sous Windows
-Quand le proxy ne répond pas, `sw.js` sert une page d'attente (`WAITING_PAGE`) dont l'aide, au bout de 6 s, proposait toujours « Démarrer le serveur (ouvre Termux) », PWA du PC comprise. Fix : la page choisit son aide d'après `/Android/i.test(navigator.userAgent)` — Android : bouton Termux inchangé ; sinon : consigne de lancer `Start_Mon_EcoleDirecte.bat` (une page web ne peut pas lancer le `.bat`). Une PWA déjà installée ne reçoit le nouveau `sw.js` qu'une fois le proxy relancé (le `__VERSION__` substitué dans `sw.js` change à chaque démarrage).
+Quand le proxy ne répond pas, `sw.js` sert une page d'attente (`WAITING_PAGE`) dont l'aide, au bout de 6 s, proposait toujours « Démarrer le serveur (ouvre Termux) », PWA du PC comprise. Fix : la page choisit son aide d'après `/Android/i.test(navigator.userAgent)` — Android : bouton Termux inchangé ; sinon : consigne de lancer `Start_Mon_EcoleDirecte.bat` (une page web ne peut pas lancer le `.bat`). Une PWA déjà installée ne reçoit le nouveau `sw.js` qu'une fois le proxy relancé (le `__VERSION__` substitué dans `sw.js` change à chaque démarrage).  
+**Bouton « Démarrer le serveur » sous Windows** (2026-11-15, même dispositif que Mon MELCloud, commit `b93571a` de ce dépôt-là) : sous `/Windows/i` seulement, l'aide affiche un bouton qui ouvre `mon-ecoledirecte-start://start` (une page web ne peut lancer aucun programme autrement). `register-protocol.ps1`, appelé par `install.ps1` (étape 7, un échec n'est qu'un avertissement), inscrit `HKCU:\Software\Classes\mon-ecoledirecte-start` avec la commande `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<dossier>\run.ps1" -SansNavigateur` — **jamais `%1`** (l'adresse cliquée n'est transmise à rien ; au pire une page demande le démarrage, idempotent). Chrome demande confirmation au premier clic. **À rejouer si le dossier est déplacé** ; `-Remove` retire le protocole ; `-Key` (tests) est limité à `HKCU:\Software\Classes\`. `install.ps1` tournant en administrateur, HKCU est celui du compte qui l'a lancé : c'est le bon tant que l'utilisateur élève son propre compte (pas un autre compte administrateur). Mode HTTP (`mode-http`) : `run.ps1 -SansNavigateur` le respecte, mais les PC installés par le Gestionnaire n'exécutent pas `install.ps1`, donc pas de protocole inscrit. Tests : `test/sw.test.js` (vrai `sw.js` dans `vm`, faux document minimal — pas de jsdom ici ; user-agents Windows, macOS, Linux, Android) et `test/register-protocol.test.js` (vrai script, vrai PowerShell 5.1, clé temporaire retirée à la fin ; ASCII pur). Mutations « bouton pour tous » et « `%1` ajouté » détectées. **Non testé** : le clic réel dans Chrome.
 
 ---
 
@@ -247,7 +251,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (tests statiques de `run.ps1`, cf. section « run.ps1 — détecter le proxy… »).
+**Tests** : `npm test` (`run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… »).
 
 ---
 

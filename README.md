@@ -106,6 +106,10 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 
 Or use the **⏻** button in the app header to stop the proxy from the UI.
 
+### "Start the server" button (installed app, Windows)
+
+If the installed app (PWA) is opened while the proxy is stopped, its waiting page offers a **"Démarrer le serveur"** button that starts it (no window, no extra browser tab). It relies on a `mon-ecoledirecte-start://` URL protocol that `Install_Mon_EcoleDirecte.bat` registers in the current user's registry (`HKCU`). The registered command runs `run.ps1 -SansNavigateur` from the app folder and never receives the clicked URL. Chrome asks for confirmation the first time ("Always allow"). Nothing happens on click? Run `Install_Mon_EcoleDirecte.bat` again (also needed if you move the app folder). To remove the protocol: `powershell -File register-protocol.ps1 -Remove`.
+
 ---
 
 ## Caching & Offline Mode
@@ -141,6 +145,7 @@ mon-ecoledirecte/
 ├── package.json                  # Dependencies (node-forge, nodemon)
 ├── install.ps1                   # Installation script (PowerShell)
 ├── run.ps1                       # Launch script (PowerShell)
+├── register-protocol.ps1         # Registers the "Start the server" button protocol (HKCU)
 ├── Install_Mon_EcoleDirecte.bat    # One-click installer
 ├── Start_Mon_EcoleDirecte.bat      # One-click launcher
 └── Stop_Mon_EcoleDirecte.bat       # One-click stop

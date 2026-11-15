@@ -6,7 +6,9 @@
 // Seule fonction : si le proxy ne répond pas (ex. juste après le redémarrage du
 // téléphone, le temps que Termux le lance), afficher une page d'attente qui
 // réessaie toute seule au lieu de la page d'erreur de Chrome. L'aide affichée
-// dépend de la plateforme (Termux sous Android, Start_Mon_EcoleDirecte.bat sur PC).
+// dépend de la plateforme (Termux sous Android, Start_Mon_EcoleDirecte.bat sur PC ;
+// sous Windows, un bouton « Démarrer le serveur » par le protocole
+// mon-ecoledirecte-start://, cf. register-protocol.ps1).
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
@@ -22,6 +24,7 @@ const WAITING_PAGE = `<!DOCTYPE html>
   @keyframes s{to{transform:rotate(360deg)}}
   p{margin:6px 0;opacity:.75;font-size:14px}
   #help{display:none;margin-top:18px}
+  .small{font-size:12px}
   .btn{display:block;margin:10px auto;padding:12px 20px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none;font-size:15px;font-weight:600}
 </style></head><body>
 <div class="spin"></div>
@@ -34,12 +37,28 @@ const WAITING_PAGE = `<!DOCTYPE html>
     <a class="btn" href="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.termux;end">Démarrer le serveur (ouvre Termux)</a>
   </div>
   <div id="help-pc" hidden>
-    <p>Le serveur ne répond pas. Lancez <b>Start_Mon_EcoleDirecte.bat</b> (double-clic, dans le dossier de Mon EcoleDirecte), puis revenez ici : la page se rechargera toute seule.</p>
+    <p id="pc-win" hidden>Le serveur ne répond pas. Appuyez sur le bouton pour le démarrer (ou lancez <b>Start_Mon_EcoleDirecte.bat</b>, dans le dossier de Mon EcoleDirecte) : la page se rechargera toute seule.</p>
+    <p id="pc-other">Le serveur ne répond pas. Lancez <b>Start_Mon_EcoleDirecte.bat</b> (double-clic, dans le dossier de Mon EcoleDirecte), puis revenez ici : la page se rechargera toute seule.</p>
+    <div id="win-start" hidden>
+      <a id="start-btn" class="btn" href="mon-ecoledirecte-start://start">Démarrer le serveur</a>
+      <p id="start-note" class="small">Chrome demande une confirmation la première fois. Rien ne se passe ? Relancez <b>Install_Mon_EcoleDirecte.bat</b> une fois (en administrateur) : il enregistre ce bouton dans Windows.</p>
+    </div>
   </div>
 </div>
 <script>
   // Termux n'existe que sous Android : sur PC, le serveur se lance par le .bat.
   document.getElementById(/Android/i.test(navigator.userAgent) ? 'help-android' : 'help-pc').hidden = false;
+  // Windows : bouton « Démarrer le serveur » (protocole mon-ecoledirecte-start://, inscrit
+  // par register-protocol.ps1). Une page web ne peut pas lancer un programme autrement.
+  if (/Windows/i.test(navigator.userAgent)) {
+    document.getElementById('pc-win').hidden = false;
+    document.getElementById('pc-other').hidden = true;
+    document.getElementById('win-start').hidden = false;
+    document.getElementById('start-btn').addEventListener('click', function () {
+      document.getElementById('start-note').textContent =
+        "Démarrage demandé… la page se rechargera dès que le serveur répond. Rien ne se passe ? Relancez Install_Mon_EcoleDirecte.bat une fois (en administrateur) : il enregistre ce bouton dans Windows.";
+    });
+  }
   function check() {
     fetch('/favicon.ico', { cache: 'no-store' })
       .then(function (r) { if (r.ok) location.reload(); })

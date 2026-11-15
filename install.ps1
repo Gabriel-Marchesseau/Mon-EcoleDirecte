@@ -172,6 +172,20 @@ try {
     Write-Err "Impossible de configurer le portproxy - relancez install.ps1 en tant qu'Administrateur"
 }
 
+# -- 7. Bouton "Demarrer le serveur" de la page d'attente ----
+# Protocole d'URL mon-ecoledirecte-start:// inscrit dans HKCU (voir register-protocol.ps1).
+# Facultatif : un echec n'est qu'un avertissement (on peut toujours lancer
+# Start_Mon_EcoleDirecte.bat a la main). HKCU = utilisateur qui a lance ce script : en
+# "Executer en tant qu'administrateur" depuis son propre compte, c'est bien le sien.
+Write-Step "Enregistrement du bouton 'Demarrer le serveur' (page d'attente)..."
+$global:LASTEXITCODE = 0
+try {
+    & "$DIR\register-protocol.ps1"
+    if ($LASTEXITCODE -ne 0) { throw "code de sortie $LASTEXITCODE" }
+} catch {
+    Write-Warn "Bouton de demarrage non enregistre ($($_.Exception.Message)) : lancez Start_Mon_EcoleDirecte.bat a la main."
+}
+
 # -- Bilan ---------------------------------------------------
 Write-Host ""
 Write-Host "  ================================" -ForegroundColor White

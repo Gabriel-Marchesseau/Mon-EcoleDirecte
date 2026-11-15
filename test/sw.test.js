@@ -1,0 +1,92 @@
+// Page d'attente du service worker (sw.js) : affichee quand le proxy ne repond pas.
+// La consigne depend de la plateforme : Termux sous Android, Start_Mon_EcoleDirecte.bat sur PC,
+// et sous Windows un bouton « Demarrer le serveur » (protocole mon-ecoledirecte-start://).
+//
+// Le test charge le VRAI sw.js dans un contexte `vm` avec un faux `self`, declenche son
+// gestionnaire `fetch` avec un reseau en panne, puis execute le script de la page obtenue
+// contre un faux document minimal (pas de jsdom dans ce depot) : seuls `hidden`, `style`,
+// `textContent` et les ecouteurs `click` sont simules, c'est tout ce que le script utilise.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const UA_ANDROID = 'Mozilla/5.0 (Linux; Android 15; 23021RAA2Y) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+const UA_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
+const UA_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
+const UA_LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
+
+async function waitingPageHtml() {
+  const listeners = {};
+  const self = { addEventListener: (type, fn) => { listeners[type] = fn; }, skipWaiting() {}, clients: { claim() {} } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), {
+    self, Response, fetch: () => Promise.reject(new Error('proxy arrete')),
+  });
+  let response;
+  listeners.fetch({ request: { mode: 'navigate' }, respondWith: p => { response = p; } });
+  const res = await response;
+  assert.equal(res.status, 503);
+  return res.text();
+}
+
+// Elements du HTML, avec leur attribut `hidden` initial, puis execution du <script> de la page.
+function open(html, userAgent) {
+  const elements = {};
+  for (const m of html.matchAll(/<(\w+)\s+id="([^"]+)"([^>]*)>/g)) {
+    elements[m[2]] = { tag: m[1], hidden: /\bhidden\b/.test(m[3]), style: {}, textContent: '', listeners: {},
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+      click() { (this.listeners.click || []).forEach(fn => fn({})); } };
+  }
+  const document = {
+    hidden: false,
+    getElementById(id) { assert.ok(elements[id], `element #${id} absent du HTML`); return elements[id]; },
+    addEventListener() {},
+  };
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(script, {
+    document, navigator: { userAgent },
+    fetch: () => Promise.reject(new Error('proxy arrete')),
+    location: { reload() { throw new Error('la page ne doit pas se recharger'); } },
+    setInterval() {}, setTimeout(fn) { fn(); },
+  });
+  return elements;
+}
+
+test('sur Windows : bouton « Demarrer le serveur » (mon-ecoledirecte-start://), aide si rien ne se passe, jamais Termux', async () => {
+  const html = await waitingPageHtml();
+  const el = open(html, UA_WINDOWS);
+  assert.equal(el.help.style.display, 'block', "l'aide s'affiche");
+  assert.equal(el['help-android'].hidden, true, 'pas de Termux sous Windows');
+  assert.equal(el['help-pc'].hidden, false);
+  assert.equal(el['win-start'].hidden, false, 'le bouton est visible');
+  assert.equal(el['pc-win'].hidden, false, 'le texte qui renvoie au bouton est visible');
+  assert.equal(el['pc-other'].hidden, true);
+  assert.match(html, /<a id="start-btn" class="btn" href="mon-ecoledirecte-start:\/\/start">Démarrer le serveur<\/a>/);
+  // Protocole non inscrit : le clic ne fait rien, l'aide dit quoi faire.
+  assert.match(html, /id="start-note"[^>]*>[^<]*Rien ne se passe \?[^]*?Install_Mon_EcoleDirecte\.bat/);
+  el['start-btn'].click();
+  assert.match(el['start-note'].textContent, /Démarrage demandé/);
+  assert.match(el['start-note'].textContent, /Install_Mon_EcoleDirecte\.bat/);
+});
+
+test('macOS et Linux : consigne Start_Mon_EcoleDirecte.bat, sans bouton de demarrage ni Termux', async () => {
+  const html = await waitingPageHtml();
+  for (const ua of [UA_MAC, UA_LINUX]) {
+    const el = open(html, ua);
+    assert.equal(el['help-pc'].hidden, false, ua);
+    assert.equal(el['help-android'].hidden, true, ua);
+    assert.equal(el['win-start'].hidden, true, `bouton masque pour ${ua}`);
+    assert.equal(el['pc-win'].hidden, true, ua);
+    assert.equal(el['pc-other'].hidden, false, ua);
+  }
+});
+
+test('sur Android : bouton Termux, ni consigne du PC ni bouton de demarrage Windows', async () => {
+  const html = await waitingPageHtml();
+  const el = open(html, UA_ANDROID);
+  assert.equal(el['help-android'].hidden, false);
+  assert.equal(el['help-pc'].hidden, true);
+  assert.equal(el['win-start'].hidden, true);
+  assert.match(html, /href="intent:\/\/#Intent;[^"]*package=com\.termux;end"/);
+});
