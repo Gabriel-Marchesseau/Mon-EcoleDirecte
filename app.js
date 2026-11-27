@@ -593,7 +593,7 @@ function openMobileNav() {
   overlay.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;padding:4px 0">
       <span style="font-size:16px;font-weight:700;color:${dlgText}">Navigation</span>
-      <button onclick="this.closest('.mobile-nav-overlay').remove()" style="background:none;border:none;cursor:pointer;font-size:14px;font-weight:500;color:var(--text2);font-family:inherit;padding:4px 0">← Retour</button>
+      <button class="back-pill" onclick="this.closest('.mobile-nav-overlay').remove()">${BACK_CHEVRON_SVG}Retour</button>
     </div>
     ${items}`;
 
@@ -840,7 +840,7 @@ async function openProfile() {
   const initials = nom.split(' ').map(s => s[0] || '').join('').substring(0, 2).toUpperCase();
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay', 'profile-dlg-overlay');
 
@@ -855,7 +855,7 @@ async function openProfile() {
         <div style="font-size:17px;font-weight:600">${nom.trim()}</div>
         <div style="font-size:13px;color:var(--text3)">${acc.typeCompte === 'E' ? 'Compte élève' : 'Compte parent'}</div>
       </div>
-      <button class="profile-dlg-back" onclick="this.closest('.profile-dlg-overlay').remove()" style="margin-left:auto">← Retour</button>
+      <button class="back-pill profile-dlg-back" onclick="this.closest('.profile-dlg-overlay').remove()" style="margin-left:auto">${BACK_CHEVRON_SVG}Retour</button>
     </div>
     <div class="profile-mobile-actions">
       <button id="pma-dark-btn" onclick="toggleDark()" title="${dark ? 'Mode clair' : 'Mode sombre'}">
@@ -985,7 +985,7 @@ async function openProfile() {
     <div id="pf-status-compte"   style="font-size:13px;min-height:18px;margin-top:14px"></div>
     <div id="pf-status-securite" style="font-size:13px;min-height:18px;margin-top:14px;display:none"></div>
     ${isParent ? '<div id="pf-status-infos" style="font-size:13px;min-height:18px;margin-top:14px;display:none"></div>' : ''}
-    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
+    <div id="pf-buttons" style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
       <button id="pf-cancel-btn" onclick="this.closest('[style*=fixed]').remove()" style="padding:8px 22px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-size:14px;cursor:pointer;font-weight:500">Annuler</button>
       <button id="pf-save-btn" onclick="const _t=document.getElementById('pf-tab-compte')?.classList.contains('active')?'compte':document.getElementById('pf-tab-securite')?.classList.contains('active')?'securite':null;if(_t)saveProfile(${loginId},_t)" style="padding:8px 22px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:14px;cursor:pointer;font-weight:600">Valider</button>
     </div>`;
@@ -1026,7 +1026,8 @@ async function openProfile() {
 
         function _pfInfoRow(label, value) {
           if (!value) return '';
-          return `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)">
+          // Pas de séparateur entre les lignes : les titres de section suffisent à structurer (jugé chargé)
+          return `<div style="display:flex;gap:8px;padding:4px 0">
             <span style="font-size:12px;color:var(--text3);min-width:150px;flex-shrink:0">${label}</span>
             <span style="font-size:13px;color:var(--text)">${value}</span>
           </div>`;
@@ -1053,10 +1054,11 @@ async function openProfile() {
         }
 
         if (eleves.length) {
-          ih += `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin:14px 0 6px">Enfants</div>`;
+          // Séparateur entre le bloc du responsable (Responsable + Adresse) et celui des enfants
+          ih += `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--border)">Enfants</div>`;
           eleves.forEach(elv => {
             const regime = regimes.find(rg => rg.id === elv.idRegime);
-            ih += `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
+            ih += `<div style="padding:6px 0 8px">
               <div style="font-size:14px;font-weight:600;margin-bottom:4px">${elv.prenom || ''}</div>
               ${_pfInfoRow('Tél. mobile',     elv.telMobile || '')}
               ${_pfInfoRow('Email',           elv.email     || '')}
@@ -1236,11 +1238,9 @@ function switchProfileTab(section) {
   document.getElementById('pf-tab-compte').classList.toggle('active',   section === 'compte');
   document.getElementById('pf-tab-securite').classList.toggle('active', section === 'securite');
   document.getElementById('pf-tab-infos')?.classList.toggle('active', section === 'infos');
-  // Masquer le bouton Valider et adapter le libellé Annuler/Fermer pour l'onglet lecture seule
-  const saveBtn   = document.getElementById('pf-save-btn');
-  const cancelBtn = document.getElementById('pf-cancel-btn');
-  if (saveBtn)   saveBtn.style.display = section === 'infos' ? 'none' : '';
-  if (cancelBtn) cancelBtn.textContent  = section === 'infos' ? 'Fermer' : 'Annuler';
+  // Onglet en lecture seule : pas de boutons Annuler/Valider (le « Retour » mobile ou le × suffisent pour fermer)
+  const pfButtons = document.getElementById('pf-buttons');
+  if (pfButtons) pfButtons.style.display = section === 'infos' ? 'none' : 'flex';
   window._pfCheckDirty?.();
 }
 
@@ -1311,10 +1311,13 @@ function powerIcon(size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>`;
 }
 
+// Chevron des boutons « Retour » (.back-pill) — même SVG que les .split-back-btn en dur dans ecoledirecte.html
+const BACK_CHEVRON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`;
+
 function shutdownApp() {
   const overlay = document.createElement('div');
   overlay.classList.add('dlg-overlay');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:3000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:3000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
 
   const dialog = document.createElement('div');
@@ -1393,7 +1396,7 @@ function openEdtDialog(encodedData) {
   const c = JSON.parse(decodeURIComponent(encodedData));
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:1000;display:flex;align-items:center;justify-content:center;padding:2rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:2rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
 
@@ -1547,7 +1550,7 @@ function openNoteDialog(encodedData) {
   ).join('');
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:1000;display:flex;align-items:center;justify-content:center;padding:2rem;overflow-y:auto';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:2rem;overflow-y:auto';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
 
   const dialog = document.createElement('div');
@@ -3689,7 +3692,7 @@ function openSettingsDialog() {
   _settingsPendingDefault = localStorage.getItem(`ed_default_tab_${_currentAccountId}`) || 'accueil';
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
   _settingsOverlayEl = overlay;
@@ -4603,7 +4606,7 @@ function openPaiementDialog() {
   if (!rows) rows = `<p style="color:var(--text3);font-size:13px">Panier vide.</p>`;
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1000;display:flex;align-items:center;justify-content:center';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center';
   overlay.innerHTML = `
     <div style="background:var(--bg);border-radius:12px;padding:24px;width:min(480px,90vw);max-height:80vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.2)">
       <div style="font-size:16px;font-weight:700;color:var(--text);margin-bottom:16px">Récapitulatif du panier</div>
@@ -4996,7 +4999,7 @@ async function signVspDocument(category, idx) {
   }).join('');
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
 
   const dialog = document.createElement('div');
   dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:480px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.35);position:relative;font-family:inherit`;
@@ -6337,7 +6340,7 @@ function openNouvelleDemandeAbsenceDialog() {
   const ACCENT  = '#1d4ed8';
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
 
   const dialog = document.createElement('div');
   dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:520px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.35);position:relative;font-family:inherit`;
@@ -6492,7 +6495,7 @@ async function openJustifierAbsenceDialog(absIdx) {
   }).join('');
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1.5rem;overflow-y:auto';
 
   const dialog = document.createElement('div');
   dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:480px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.35);position:relative;font-family:inherit`;
@@ -7075,7 +7078,7 @@ function openNewMessageDialog({ initialRecipient = null, mode = null, subject = 
   const sendLabel = mode === 'reply' ? 'Répondre' : mode === 'forward' ? 'Transférer' : 'Envoyer';
   const overlay = document.createElement('div');
   overlay.id = 'new-msg-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
 
@@ -7227,7 +7230,7 @@ async function openContactPicker() {
   const _isEleve = _acc?.typeCompte === 'E';
   const overlay = document.createElement('div');
   overlay.id = 'contact-picker-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:1100;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1100;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
 
@@ -7884,7 +7887,7 @@ function openNewMemoDialog() {
   const dark = document.body.classList.contains('dark');
   const overlay = document.createElement('div');
   overlay.id = 'memo-dlg-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
 
@@ -7935,7 +7938,7 @@ function openEditMemoDialog(idEnc) {
   const dark = document.body.classList.contains('dark');
   const overlay = document.createElement('div');
   overlay.id = 'memo-dlg-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
   overlay.classList.add('dlg-overlay');
 
@@ -8120,7 +8123,7 @@ async function _processMemoImportQueue(list, i) {
 function _showMemoConflictDialog(imp, existing, callback) {
   const dark = document.body.classList.contains('dark');
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:2000;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.classList.add('dlg-overlay');
 
   const titreH = (imp.titre||'').replace(/</g,'&lt;').replace(/>/g,'&gt;');
