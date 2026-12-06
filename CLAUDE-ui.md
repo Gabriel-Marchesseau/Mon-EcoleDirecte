@@ -20,6 +20,12 @@ Réglés pour rester visibles **dans les deux thèmes** — en dark, `--bg3` (#2
 el.classList.add('devoir-selected');   // box-shadow inset #1d4ed8
 ```
 
+## Détail devoir — bouton « fait / non fait »
+- `#devoir-detail-fait-btn` (classe `.devoir-fait-btn`, pill comme `.back-pill`, verte `#dcfce7`/`#15803d` quand fait, dark `#14532d`/`#86efac`) sous « Donné le » : valider un devoir sans revenir à la liste (utile sur mobile, présent aussi sur desktop). Remplace l'ancien badge « Fait ✅ » du titre
+- Appelle la même `toggleDevoirEffectue()` que la case de la liste ; l'id et la date du devoir affiché sont dans `#devoir-detail-panel.dataset` (`devoirId`, `devoirDate`), l'id est transmis par la liste dans les données encodées (`id: dId`)
+- `syncDevoirDetailFait()` met le bouton à jour depuis `devoirsCache` ; appelée en fin de `renderDevoirsFromCache()`, donc après bascule, rollback et rafraîchissement en arrière-plan
+- Survol sous `@media (hover: hover)` seulement (effet collé après un toucher sinon)
+
 ## Dialog notes — bilan compétences
 Couleurs dans `openNoteDialog()` via `COMP_LABEL_COLORS` :
 - 1 → rouge, 2 → jaune, 3 → bleu, 4 → vert (adaptatif dark mode)

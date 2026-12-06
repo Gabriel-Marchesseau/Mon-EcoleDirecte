@@ -1635,7 +1635,11 @@ async function openDevoirDialog(encodedData, triggerEl) {
   document.querySelector('.devoirs-split')?.classList.add('show-detail');
 
   const inter = d.interrogation ? '<span class="devoir-badge-interro" style="font-size:14px;padding:2px 8px;border-radius:10px;margin-left:8px">Interro</span>' : '';
-  const fait  = d.effectue ? '<span class="devoir-badge-fait" style="font-size:14px;padding:2px 8px;border-radius:10px;margin-left:8px">Fait ✅</span>' : '';
+
+  // État « fait » lu dans le cache mémoire (plus frais que les données encodées dans la liste)
+  const devoirId = d.id != null ? String(d.id) : '';
+  const fromCache = devoirId && devoirsCache?.[d.date]?.find(x => String(x.id ?? x.idDevoir) === devoirId);
+  const effectue = fromCache ? !!fromCache.effectue : !!d.effectue;
 
   // Pièces jointes connues depuis le cache liste (d.documents)
   const docsFromList = d.documents || [];
@@ -1643,14 +1647,19 @@ async function openDevoirDialog(encodedData, triggerEl) {
   // Affichage immédiat avec spinner
   panel.style.alignItems = 'flex-start';
   panel.style.justifyContent = 'flex-start';
+  panel.dataset.devoirId = devoirId;
+  panel.dataset.devoirDate = d.date;
   panel.innerHTML = `
     <div style="width:100%">
-      <div style="font-weight:600;font-size:14px;margin-bottom:6px">${d.matiere}${inter}${fait}</div>
-      ${d.donneLe ? `<div style="font-size:11px;color:var(--text4);margin-bottom:10px">Donné le ${d.donneLe}</div>` : ''}
+      <div style="font-weight:600;font-size:14px;margin-bottom:6px">${d.matiere}${inter}</div>
+      ${d.donneLe ? `<div style="font-size:11px;color:var(--text4);margin-bottom:8px">Donné le ${d.donneLe}</div>` : ''}
+      ${devoirId ? `<div style="margin-bottom:12px"><button id="devoir-detail-fait-btn" class="devoir-fait-btn"
+          onclick="toggleDevoirEffectue(this.closest('#devoir-detail-panel').dataset.devoirId, this.closest('#devoir-detail-panel').dataset.devoirDate, this.getAttribute('aria-pressed') === 'true')"></button></div>` : ''}
       <div id="devoir-detail-content" style="font-size:14px;color:var(--text)">
         <span class="spinner"></span>
       </div>
     </div>`;
+  syncDevoirDetailFait(effectue);
 
   const eleveId = _childEleveView?.id || getEleveId();
   const cacheKey = `devoirs-detail:${eleveId}:${d.date}`;
@@ -2210,6 +2219,23 @@ function renderDevoirsFromCache() {
   if (container) container.innerHTML = renderData(path, data);
   applyDevoirSelection();
   updateDevoirsTabCount();
+  syncDevoirDetailFait();
+}
+
+// Met à jour le bouton « fait » du panneau de détail d'après devoirsCache
+// (appelée à chaque rendu de la liste : bascule, rollback, rafraîchissement en arrière-plan).
+// `fallback` sert à l'ouverture du détail quand le devoir n'est pas dans le cache mémoire.
+function syncDevoirDetailFait(fallback) {
+  const panel = document.getElementById('devoir-detail-panel');
+  const btn = document.getElementById('devoir-detail-fait-btn');
+  if (!panel || !btn) return;
+  const { devoirId, devoirDate } = panel.dataset;
+  const d = devoirsCache?.[devoirDate]?.find(x => String(x.id ?? x.idDevoir) === devoirId);
+  if (!d && fallback === undefined) return;
+  const fait = d ? !!d.effectue : !!fallback;
+  btn.setAttribute('aria-pressed', fait ? 'true' : 'false');
+  btn.title = fait ? 'Marquer comme non fait' : 'Marquer comme fait';
+  btn.textContent = fait ? '✅ Fait' : '○ Marquer comme fait';
 }
 
 async function toggleDevoirEffectue(devoirId, date, currentState) {
@@ -7028,7 +7054,7 @@ function renderData(path, data) {
         const inter = d.interrogation ? '<span style="font-size:14px;background:#fef2f2;color:#b91c1c;padding:2px 6px;border-radius:10px;margin-left:6px">Interro</span>' : '';
         const docs  = d.documents || [];
         const pjBadge = docs.length ? `<span class="pj-badge" style="font-size:11px;background:#eff6ff;color:#1d4ed8;padding:2px 8px;border-radius:10px;font-weight:500;margin-left:6px;white-space:nowrap">📎 ${docs.length}</span>` : '';
-        const dEncoded = encodeURIComponent(JSON.stringify({ matiere: d.matiere, effectue: d.effectue, interrogation: d.interrogation, donneLe: d.donneLe || '', date: date, documents: docs })).replace(/'/g, '%27');
+        const dEncoded = encodeURIComponent(JSON.stringify({ id: dId, matiere: d.matiere, effectue: d.effectue, interrogation: d.interrogation, donneLe: d.donneLe || '', date: date, documents: docs })).replace(/'/g, '%27');
         const badgeFg  = fait ? '#15803d' : 'var(--text3)';
         const badgeTxt = fait ? '✅' : '○';
         const badgeTip = fait ? 'Marquer comme non fait' : 'Marquer comme fait';

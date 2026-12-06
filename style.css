@@ -132,6 +132,17 @@
   .devoir-badge { background: revert; color: revert; }
   #devoir-detail-panel .devoir-badge-interro { background: #fef2f2 !important; color: #b91c1c !important; line-height: 24px !important }
   #devoir-detail-panel .devoir-badge-fait    { background: #f0fdf4 !important; color: #15803d !important; line-height: 24px !important }
+  /* Bouton « fait / non fait » du détail d'un devoir (évite le retour à la liste sur mobile) */
+  .devoir-fait-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; border: 1px solid #d0d0c8; background: var(--bg2); color: var(--text2); font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+  .devoir-fait-btn:active { opacity: .75; }
+  .devoir-fait-btn[aria-pressed="true"] { background: #dcfce7; color: #15803d; border-color: #bbf7d0; }
+  body.dark .devoir-fait-btn { background: #3a3a3a; border-color: #555; }
+  body.dark .devoir-fait-btn[aria-pressed="true"] { background: #14532d; color: #86efac; border-color: #166534; }
+  /* Survol seulement avec une souris : sur écran tactile l'effet resterait collé après le toucher */
+  @media (hover: hover) {
+    .devoir-fait-btn:not([aria-pressed="true"]):hover,
+    body.dark .devoir-fait-btn:not([aria-pressed="true"]):hover { background: var(--bg4); }
+  }
 
 
   /* Scrollbars minimalistes */

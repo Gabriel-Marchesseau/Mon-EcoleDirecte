@@ -1,6 +1,6 @@
 {
   "name": "mon-ecoledirecte",
-  "version": "2026.12.06",
+  "version": "2026.12.06.2",
   "description": "Client local EcoleDirecte",
   "main": "proxy.js",
   "scripts": {
