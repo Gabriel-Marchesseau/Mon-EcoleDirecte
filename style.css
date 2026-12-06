@@ -132,7 +132,14 @@
   .devoir-badge { background: revert; color: revert; }
   #devoir-detail-panel .devoir-badge-interro { background: #fef2f2 !important; color: #b91c1c !important; line-height: 24px !important }
   #devoir-detail-panel .devoir-badge-fait    { background: #f0fdf4 !important; color: #15803d !important; line-height: 24px !important }
-  /* Bouton « fait / non fait » du détail d'un devoir (évite le retour à la liste sur mobile) */
+  /* Bouton « fait / non fait » du détail d'un devoir (évite le retour à la liste sur mobile) :
+     mobile seulement (≤ 768px, même seuil que le split-pane) ; sur desktop, la case de la liste
+     reste visible à côté et le titre porte le badge « Fait ✅ » (.devoir-fait-desktop) */
+  .devoir-fait-row { display: none; margin-bottom: 12px; }
+  @media (max-width: 768px) {
+    .devoir-fait-row { display: block; }
+    #devoir-detail-panel .devoir-fait-desktop { display: none !important; }
+  }
   .devoir-fait-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 999px; border: 1px solid #d0d0c8; background: var(--bg2); color: var(--text2); font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
   .devoir-fait-btn:active { opacity: .75; }
   .devoir-fait-btn[aria-pressed="true"] { background: #dcfce7; color: #15803d; border-color: #bbf7d0; }

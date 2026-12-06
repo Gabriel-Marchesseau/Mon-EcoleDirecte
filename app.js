@@ -1651,9 +1651,9 @@ async function openDevoirDialog(encodedData, triggerEl) {
   panel.dataset.devoirDate = d.date;
   panel.innerHTML = `
     <div style="width:100%">
-      <div style="font-weight:600;font-size:14px;margin-bottom:6px">${d.matiere}${inter}</div>
+      <div style="font-weight:600;font-size:14px;margin-bottom:6px">${d.matiere}${inter}<span id="devoir-detail-fait-badge" class="devoir-badge-fait devoir-fait-desktop" style="font-size:14px;padding:2px 8px;border-radius:10px;margin-left:8px"${effectue ? '' : ' hidden'}>Fait ✅</span></div>
       ${d.donneLe ? `<div style="font-size:11px;color:var(--text4);margin-bottom:8px">Donné le ${d.donneLe}</div>` : ''}
-      ${devoirId ? `<div style="margin-bottom:12px"><button id="devoir-detail-fait-btn" class="devoir-fait-btn"
+      ${devoirId ? `<div class="devoir-fait-row"><button id="devoir-detail-fait-btn" class="devoir-fait-btn"
           onclick="toggleDevoirEffectue(this.closest('#devoir-detail-panel').dataset.devoirId, this.closest('#devoir-detail-panel').dataset.devoirDate, this.getAttribute('aria-pressed') === 'true')"></button></div>` : ''}
       <div id="devoir-detail-content" style="font-size:14px;color:var(--text)">
         <span class="spinner"></span>
@@ -2233,6 +2233,9 @@ function syncDevoirDetailFait(fallback) {
   const d = devoirsCache?.[devoirDate]?.find(x => String(x.id ?? x.idDevoir) === devoirId);
   if (!d && fallback === undefined) return;
   const fait = d ? !!d.effectue : !!fallback;
+  // Badge « Fait ✅ » du titre : affiché à la place du bouton sur desktop (cf. .devoir-fait-desktop)
+  const badge = document.getElementById('devoir-detail-fait-badge');
+  if (badge) badge.hidden = !fait;
   btn.setAttribute('aria-pressed', fait ? 'true' : 'false');
   btn.title = fait ? 'Marquer comme non fait' : 'Marquer comme fait';
   btn.textContent = fait ? '✅ Fait' : '○ Marquer comme fait';

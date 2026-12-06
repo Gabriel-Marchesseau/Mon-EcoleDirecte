@@ -21,9 +21,9 @@ el.classList.add('devoir-selected');   // box-shadow inset #1d4ed8
 ```
 
 ## Détail devoir — bouton « fait / non fait »
-- `#devoir-detail-fait-btn` (classe `.devoir-fait-btn`, pill comme `.back-pill`, verte `#dcfce7`/`#15803d` quand fait, dark `#14532d`/`#86efac`) sous « Donné le » : valider un devoir sans revenir à la liste (utile sur mobile, présent aussi sur desktop). Remplace l'ancien badge « Fait ✅ » du titre
+- `#devoir-detail-fait-btn` (classe `.devoir-fait-btn`, pill comme `.back-pill`, verte `#dcfce7`/`#15803d` quand fait, dark `#14532d`/`#86efac`) sous « Donné le » : valider un devoir sans revenir à la liste. **Mobile seulement** (≤ 768px, seuil du split-pane : wrapper `.devoir-fait-row` masqué au-delà) — sur desktop la case de la liste est visible à côté, et le titre garde le badge « Fait ✅ » (`#devoir-detail-fait-badge`, classe `.devoir-fait-desktop`, masqué sur mobile ; attribut `hidden` piloté par `syncDevoirDetailFait()`)
 - Appelle la même `toggleDevoirEffectue()` que la case de la liste ; l'id et la date du devoir affiché sont dans `#devoir-detail-panel.dataset` (`devoirId`, `devoirDate`), l'id est transmis par la liste dans les données encodées (`id: dId`)
-- `syncDevoirDetailFait()` met le bouton à jour depuis `devoirsCache` ; appelée en fin de `renderDevoirsFromCache()`, donc après bascule, rollback et rafraîchissement en arrière-plan
+- `syncDevoirDetailFait()` met le bouton et le badge à jour depuis `devoirsCache` ; appelée en fin de `renderDevoirsFromCache()`, donc après bascule, rollback et rafraîchissement en arrière-plan
 - Survol sous `@media (hover: hover)` seulement (effet collé après un toucher sinon)
 
 ## Dialog notes — bilan compétences
