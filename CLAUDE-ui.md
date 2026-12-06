@@ -81,6 +81,13 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - `title` = date exacte (« Données du mardi 14 septembre à 18:42 ») — lève l'ambiguïté de l'arrondi
 - Classe `.stale` au-delà de 48 h : orange `#b45309` (même orange que « En attente » / « À faire »), `#f59e0b` en dark mode pour la lisibilité
 
+## Badges d'onglets (nouveautés)
+- `setBadge(tabId, n)` / `clearBadge(tabId)` : pastille rouge `.tab-badge` dans l'onglet + point `#mobile-nav-badge` sur le hamburger ; état dans `tabBadges`, **mémorisé dans `localStorage`** (`ed_badges_{_currentAccountId}_{eleveId affiché}`) pour survivre à un F5, retiré à la déconnexion. `_rebuildTabBar()` appelle `restoreTabBadges()` (connexion, changement de vue enfant)
+- **Messages** : badge = nombre de **reçus non lus** de l'année en cours (`countUnreadMessages`), mis à jour au chargement de la liste et à l'ouverture d'un message non lu ; **pas** effacé par `switchTab('messages')` (il baisse à la lecture). Rien n'est touché quand une année passée est affichée
+- **Notes, Devoirs, Vie scolaire, EDT (semaine en cours)** : badge « du nouveau » = données fraîches ≠ cache (`badgeCountChanged`, `badgeCountNotes` = nombre de notes en plus), posé par `_setChangeBadge` (n'efface jamais), effacé à la visite de l'onglet. Pas de badge au tout premier chargement (rien à comparer)
+- **`checkTabUpdates()`** (appelée en fin d'`onLoggedIn`, de `switchChildAccountView` et au début de `forceRefresh`) : vérifie en arrière-plan les onglets **non affichés**, ne refait une requête que si leur cache est périmé (> 30 min) et réécrit le cache. Sans elle, un badge n'apparaissait qu'à la visite de l'onglet (seul moment où son chargeur comparait au cache). Les requêtes sont partagées avec les chargeurs (`fetchMessagesData`, `fetchNotesData`, `fetchDevoirsData`, `fetchAbsencesData`, `fetchEdtData`) : ne pas dupliquer leur URL. Elle renseigne aussi le libellé « Devoirs (faits/total) » dès l'ouverture
+- `updateDevoirsTabCount()` réécrit le `innerHTML` de l'onglet Devoirs : il **remet le badge** ensuite (sinon il l'effaçait aussitôt posé)
+
 ## Paramètres — dialog page par défaut
 - Bouton engrenage (SVG) dans le header, déclenche `openSettingsDialog()`
 - Sélection mémorisée dans `localStorage` clé `ed_default_tab_{_currentAccountId}`

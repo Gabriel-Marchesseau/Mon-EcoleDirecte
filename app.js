@@ -534,6 +534,7 @@ function _rebuildTabBar(tabs) {
     bar.addEventListener('scroll', _updateTabBarOverflow);
     bar._overflowListenerAttached = true;
   }
+  restoreTabBadges();
   setTimeout(_updateTabBarOverflow, 0);
 }
 
@@ -689,6 +690,8 @@ function onLoggedIn(data) {
   // Priorité : onglet dans l'URL > page par défaut configurée (ed_last_tab ignoré)
   const urlTab = getTabFromPath();
   switchTab((urlTab && validTabIds.has(urlTab)) ? urlTab : defaultTab);
+  // Badges des autres onglets (messages non lus, nouvelles notes…) dès l'ouverture
+  checkTabUpdates();
 
   // EDT : géré par edtWeekOffset
 }
@@ -747,6 +750,7 @@ function switchChildAccountView(eleveId, initialTab) {
       : activeTabId && parentTabIds.has(activeTabId) ? activeTabId
       : 'accueil';
     switchTab(targetTab);
+    checkTabUpdates();
   } else {
     const eleves = acc?.profile?.eleves || acc?.eleves || [];
     const eleve = eleves.find(e => String(e.id) === String(eleveId));
@@ -774,6 +778,7 @@ function switchChildAccountView(eleveId, initialTab) {
       : activeTabId && childTabIds.has(activeTabId) ? activeTabId
       : 'edt';
     switchTab(targetTab);
+    checkTabUpdates();
   }
 }
 
@@ -1368,6 +1373,9 @@ function logout() {
   const childSel = document.getElementById('child-account-selector');
   if (childSel) childSel.innerHTML = '';
   localStorage.removeItem('ed_session');
+  // Badges mémorisés : le cache est vidé, ils n'ont plus de référence
+  Object.keys(localStorage).filter(k => k.startsWith('ed_badges_')).forEach(k => localStorage.removeItem(k));
+  Object.keys(tabBadges).forEach(k => delete tabBadges[k]);
   history.replaceState({}, '', '/');
   document.getElementById('login-card').style.display = 'block';
   document.getElementById('api-card').classList.remove('active-card');
@@ -1835,6 +1843,38 @@ function populateMsgAnneeSelect() {
   sel.innerHTML = html;
 }
 
+// Récupère les 4 dossiers de messages (reçus, envoyés, brouillons, archivés) d'une année
+// ('' = année en cours). Partagé par loadMessages() et checkTabUpdates().
+async function fetchMessagesData(eleveId, annee) {
+  if (sessionExpired) throw new Error('Session expirée');
+  const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
+  const _msgBase = (_childEleveView || _acc?.typeCompte === 'E') ? `/v3/eleves/${eleveId}/messages.awp` : `/v3/familles/${eleveId}/messages.awp`;
+  const fetchTab = async type => {
+    const resp = await fetch(`${getProxy()}${_msgBase}?force=false&typeRecuperation=${type}&idClasseur=0&orderBy=date&order=desc&query=&onlyRead=&page=0&itemsPerPage=100&getAll=0&verbe=get&v=${API_VERSION}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
+      body: `data=${encodeURIComponent(JSON.stringify({ anneeMessages: annee }))}`
+    });
+    return resp.json();
+  };
+  const [dataReceived, dataSent, dataDraft, dataArchived] = await Promise.all([
+    fetchTab('received'), fetchTab('sent'), fetchTab('draft'), fetchTab('archived')
+  ]);
+  // Si la réponse principale (Reçus) est non-200, c'est une erreur de session → lever une exception
+  // pour ne pas cacher de données vides qui masqueraient les vrais messages au chargement suivant
+  if (dataReceived.code !== 200) throw new Error(dataReceived.message || `Session expirée (code ${dataReceived.code})`);
+  return {
+    received: dataReceived.data?.messages?.received || [],
+    sent:     dataSent.code === 200     ? (dataSent.data?.messages?.sent || [])         : [],
+    draft:    dataDraft.code === 200    ? (dataDraft.data?.messages?.draft || dataDraft.data?.messages?.received || []) : [],
+    archived: dataArchived.code === 200 ? (dataArchived.data?.messages?.archived || dataArchived.data?.messages?.received || []) : [],
+  };
+}
+
+function countUnreadMessages(data) {
+  return (data?.received || []).filter(m => !m.read).length;
+}
+
 async function loadMessages() {
   // En vue enfant (compte parent visualisant un élève), utiliser l'ID et l'endpoint de l'élève
   const eleveId = _childEleveView?.id || getEleveId();
@@ -1842,33 +1882,9 @@ async function loadMessages() {
   const annee = document.getElementById('msg-annee').value;
   const cacheKey = `messages:${eleveId}:${annee}`;
 
-  const fetchBoth = async () => {
-    if (sessionExpired) throw new Error('Session expirée');
-    const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
-    const _msgBase = (_childEleveView || _acc?.typeCompte === 'E') ? `/v3/eleves/${eleveId}/messages.awp` : `/v3/familles/${eleveId}/messages.awp`;
-    const fetchTab = async type => {
-      const resp = await fetch(`${getProxy()}${_msgBase}?force=false&typeRecuperation=${type}&idClasseur=0&orderBy=date&order=desc&query=&onlyRead=&page=0&itemsPerPage=100&getAll=0&verbe=get&v=${API_VERSION}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
-        body: `data=${encodeURIComponent(JSON.stringify({ anneeMessages: annee }))}`
-      });
-      return resp.json();
-    };
-    const [dataReceived, dataSent, dataDraft, dataArchived] = await Promise.all([
-      fetchTab('received'), fetchTab('sent'), fetchTab('draft'), fetchTab('archived')
-    ]);
-    // Si la réponse principale (Reçus) est non-200, c'est une erreur de session → lever une exception
-    // pour ne pas cacher de données vides qui masqueraient les vrais messages au chargement suivant
-    if (dataReceived.code !== 200) throw new Error(dataReceived.message || `Session expirée (code ${dataReceived.code})`);
-    return {
-      received: dataReceived.data?.messages?.received || [],
-      sent:     dataSent.code === 200     ? (dataSent.data?.messages?.sent || [])         : [],
-      draft:    dataDraft.code === 200    ? (dataDraft.data?.messages?.draft || dataDraft.data?.messages?.received || []) : [],
-      archived: dataArchived.code === 200 ? (dataArchived.data?.messages?.archived || dataArchived.data?.messages?.received || []) : [],
-    };
-  };
+  const fetchBoth = () => fetchMessagesData(eleveId, annee);
 
-  const applyMessages = ({ received = [], sent = [], draft = [], archived = [] }, isFresh, oldData) => {
+  const applyMessages = ({ received = [], sent = [], draft = [], archived = [] }) => {
     msgCounts = { received: received.length, sent: sent.length, draft: draft.length, archived: archived.length };
     [...received, ...sent, ...draft, ...archived].forEach(m => { cachedMessages[m.id] = m; });
     msgData = { messages: { received, sent, draft, archived } };
@@ -1880,17 +1896,14 @@ async function loadMessages() {
       if (msgActiveTab === 'correspondance') loadCorrespondance();
       else fetchCorrespondanceCount();
     }
-    if (isFresh && oldData) {
-      const newCount = received.length + sent.length;
-      const oldCount = (oldData.received?.length || 0) + (oldData.sent?.length || 0);
-      if (newCount > oldCount) setBadge('messages', newCount - oldCount);
-    }
+    // Badge = messages reçus non lus de l'année en cours (pas des archives d'une année passée)
+    if (annee === '') setBadge('messages', countUnreadMessages({ received }));
   };
 
   await edCache.load(cacheKey, fetchBoth, {
     onSpinner: () => { document.getElementById('spin-messages').style.display = 'inline'; document.getElementById('messages-result').innerHTML = centeredSpinner(); },
-    onCached:  (data, ts) => { applyMessages(data, false, null); updateFreshnessLabel('messages', ts || Date.now()); },
-    onFresh:   (data, _, old) => applyMessages(data, true, old),
+    onCached:  (data, ts) => { applyMessages(data); updateFreshnessLabel('messages', ts || Date.now()); },
+    onFresh:   (data) => applyMessages(data),
     diffFn:    edCache.defaultDiff,
   }).catch(e => {
     document.getElementById('messages-result').innerHTML = `<p style="color:#b91c1c;font-size:14px">Erreur : ${e.message}</p>`;
@@ -1919,6 +1932,22 @@ function switchVieScolaireTab(section) {
   });
 }
 
+async function fetchAbsencesData(eleveId) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
+  if (twoFaToken) headers['2fa-token'] = twoFaToken;
+  const resp = await fetch(`${getProxy()}/v3/eleves/${eleveId}/viescolaire.awp?verbe=get&v=${API_VERSION}`, {
+    method: 'POST',
+    headers,
+    body: 'data={}'
+  });
+  const d = await resp.json();
+  // 210 « Aucune donnée à afficher » = module vide (aucune absence ni sanction),
+  // pas une erreur : EcoleDirecte le renvoie notamment en début d'année scolaire.
+  if (d.code === 210) return { absencesRetards: [], sanctionsEncouragements: [] };
+  if (d.code !== 200) throw new Error(d.message ? `Code ${d.code} — ${d.message}` : `Code ${d.code}`);
+  return d.data || { absencesRetards: [], sanctionsEncouragements: [] };
+}
+
 async function loadAbsences() {
   const eleveId = _childEleveView?.id || getEleveId();
   if (!eleveId) return;
@@ -1928,24 +1957,10 @@ async function loadAbsences() {
     document.getElementById('absences-result').innerHTML = renderVieScolaireSection(data, vieScolaireSection);
     document.getElementById('spin-absences').style.display = 'none';
     updateFreshnessLabel('absences', Date.now());
-    if (isFresh && oldData && edCache.defaultDiff(oldData, data)) setBadge('absences', 1);
+    if (isFresh && oldData) _setChangeBadge('absences', badgeCountChanged(oldData, data));
   };
 
-  await edCache.load(cacheKey, async () => {
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
-    if (twoFaToken) headers['2fa-token'] = twoFaToken;
-    const resp = await fetch(`${getProxy()}/v3/eleves/${eleveId}/viescolaire.awp?verbe=get&v=${API_VERSION}`, {
-      method: 'POST',
-      headers,
-      body: 'data={}'
-    });
-    const d = await resp.json();
-    // 210 « Aucune donnée à afficher » = module vide (aucune absence ni sanction),
-    // pas une erreur : EcoleDirecte le renvoie notamment en début d'année scolaire.
-    if (d.code === 210) return { absencesRetards: [], sanctionsEncouragements: [] };
-    if (d.code !== 200) throw new Error(d.message ? `Code ${d.code} — ${d.message}` : `Code ${d.code}`);
-    return d.data || { absencesRetards: [], sanctionsEncouragements: [] };
-  }, {
+  await edCache.load(cacheKey, () => fetchAbsencesData(eleveId), {
     onSpinner: () => { document.getElementById('spin-absences').style.display = 'inline'; document.getElementById('absences-result').innerHTML = centeredSpinner(); },
     onCached:  (data, ts) => { render(data, false, null); updateFreshnessLabel('absences', ts || Date.now()); },
     onFresh:   (data, _, old) => render(data, true, old),
@@ -2175,6 +2190,8 @@ function updateDevoirsTabCount() {
   }
   btn.dataset.label = `Devoirs (${label})`;
   btn.innerHTML = `<span>Devoirs <span style="font-size:0.75em;opacity:0.8">(${label})</span></span>`;
+  // innerHTML vient d'effacer le badge « nouveautés » : le remettre
+  if (tabBadges.devoirs > 0) setBadge('devoirs', tabBadges.devoirs);
 }
 
 function renderDevoirsFromCache() {
@@ -2815,6 +2832,17 @@ function _openCollaboraViewer(collaboraUrl, accessToken, idUser) {
   document.body.removeChild(form);
 }
 
+async function fetchDevoirsData(eleveId) {
+  const resp = await fetch(`${getProxy()}/v3/Eleves/${eleveId}/cahierdetexte.awp?verbe=get`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
+    body: 'data={}'
+  });
+  const d = await resp.json();
+  if (d.code !== 200) throw new Error(`Code ${d.code}`);
+  return d.data;
+}
+
 async function loadDevoirs() {
   const eleveId = _childEleveView?.id || getEleveId();
   if (!eleveId) return;
@@ -2828,22 +2856,13 @@ async function loadDevoirs() {
     container.innerHTML = renderData(path, data);
     if (spinner) spinner.style.display = 'none';
     updateFreshnessLabel('devoirs', Date.now());
-    if (isFresh && oldData && edCache.defaultDiff(oldData, data)) setBadge('devoirs', 1);
+    if (isFresh && oldData) _setChangeBadge('devoirs', badgeCountChanged(oldData, data));
     updateDevoirsTabCount();
     // Enrichir les badges PJ en arrière-plan sans bloquer l'affichage
     enrichDevoirsWithDocs(eleveId, data);
   };
 
-  await edCache.load(cacheKey, async () => {
-    const resp = await fetch(`${getProxy()}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
-      body: 'data={}'
-    });
-    const d = await resp.json();
-    if (d.code !== 200) throw new Error(`Code ${d.code}`);
-    return d.data;
-  }, {
+  await edCache.load(cacheKey, () => fetchDevoirsData(eleveId), {
     onSpinner: () => { if (spinner) spinner.style.display = 'inline'; container.innerHTML = centeredSpinner(); },
     onCached:  (data, ts) => { render(data, false, null); updateFreshnessLabel('devoirs', ts || Date.now()); },
     onFresh:   (data, _, old) => render(data, true, old),
@@ -2906,6 +2925,17 @@ async function enrichDevoirsWithDocs(eleveId, listData) {
   if (changed) renderDevoirsFromCache();
 }
 
+async function fetchNotesData(eleveId) {
+  const resp = await fetch(`${getProxy()}/v3/eleves/${eleveId}/notes.awp?verbe=get&v=${API_VERSION}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
+    body: 'data={"anneeScolaire":""}'
+  });
+  const d = await resp.json();
+  if (d.code !== 200) throw new Error(`Code ${d.code}`);
+  return d.data;
+}
+
 async function loadNotes() {
   const eleveId = _childEleveView?.id || getEleveId();
   if (!eleveId) return;
@@ -2918,20 +2948,10 @@ async function loadNotes() {
     renderNotes();
     document.getElementById('spin-notes').style.display = 'none';
     updateFreshnessLabel('notes', Date.now());
-    if (isFresh && oldData && edCache.defaultDiff(oldData?.notes, data?.notes))
-      setBadge('notes', (data.notes?.length || 0) - (oldData.notes?.length || 0));
+    if (isFresh && oldData) _setChangeBadge('notes', badgeCountNotes(oldData, data));
   };
 
-  await edCache.load(cacheKey, async () => {
-    const resp = await fetch(`${getProxy()}/v3/eleves/${eleveId}/notes.awp?verbe=get&v=${API_VERSION}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
-      body: 'data={"anneeScolaire":""}'
-    });
-    const d = await resp.json();
-    if (d.code !== 200) throw new Error(`Code ${d.code}`);
-    return d.data;
-  }, {
+  await edCache.load(cacheKey, () => fetchNotesData(eleveId), {
     onSpinner: () => { document.getElementById('spin-notes').style.display = 'inline'; document.getElementById('notes-result').innerHTML = centeredSpinner(); },
     onCached:  (data, ts) => { applyNotes(data, false, null); updateFreshnessLabel('notes', ts || Date.now()); },
     onFresh:   (data, _, old) => applyNotes(data, true, old),
@@ -3744,6 +3764,9 @@ async function forceRefresh(tab) {
   const btn = document.getElementById('tab-refresh-btn');
   if (btn) btn.classList.add('spinning');
 
+  // Revalider aussi les autres onglets (si leur cache est périmé) pour leurs badges
+  checkTabUpdates();
+
   // Supprimer le cache de cet onglet
   const eleveId = _childEleveView?.id || getEleveId();
   if (tab === 'accueil') {
@@ -3856,6 +3879,20 @@ function centeredSpinner() {
   return `<div style="display:flex;align-items:center;justify-content:center;padding:3rem"><span class="spinner"></span></div>`;
 }
 
+// Cours de la semaine commençant le lundi `mon` (clé de cache : edt:{eleveId}:{lundi})
+async function fetchEdtData(eleveId, mon) {
+  const fri = new Date(mon); fri.setDate(mon.getDate() + 6);
+  const fmt = d => d.toISOString().substring(0,10);
+  const resp = await fetch(`${getProxy()}/v3/E/${eleveId}/emploidutemps.awp?verbe=get&v=${API_VERSION}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
+    body: `data=${encodeURIComponent(JSON.stringify({ dateDebut: fmt(mon), dateFin: fmt(fri) }))}`
+  });
+  const d = await resp.json();
+  if (d.code !== 200) throw new Error(`Code ${d.code}`);
+  return d.data;
+}
+
 async function runEdt() {
   const eleveId = _childEleveView?.id || getEleveId();
   if (!eleveId) return;
@@ -3872,19 +3909,10 @@ async function runEdt() {
     document.getElementById('edt-result').innerHTML = renderEdtGrid(data, mon);
     document.getElementById('spin-edt').style.display = 'none';
     updateFreshnessLabel('edt', Date.now());
-    if (isFresh && oldData && edCache.defaultDiff(oldData, data)) setBadge('edt', 1);
+    if (isFresh && oldData) _setChangeBadge('edt', badgeCountChanged(oldData, data));
   };
 
-  await edCache.load(cacheKey, async () => {
-    const resp = await fetch(`${getProxy()}/v3/E/${eleveId}/emploidutemps.awp?verbe=get&v=${API_VERSION}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
-      body: `data=${encodeURIComponent(JSON.stringify({ dateDebut: fmt(mon), dateFin: fmt(fri) }))}`
-    });
-    const d = await resp.json();
-    if (d.code !== 200) throw new Error(`Code ${d.code}`);
-    return d.data;
-  }, {
+  await edCache.load(cacheKey, () => fetchEdtData(eleveId, mon), {
     onSpinner: () => { document.getElementById('spin-edt').style.display = 'inline'; document.getElementById('edt-result').innerHTML = centeredSpinner(); },
     onCached:  (data, ts) => { render(data, false, null); updateFreshnessLabel('edt', ts || Date.now()); },
     onFresh:   (data, _, old) => render(data, true, old),
@@ -4097,7 +4125,8 @@ function switchTab(id, fromPopstate = false) {
   document.querySelector(`.tab[data-tab="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   setTimeout(_initAllSubTabs, 0);
   localStorage.setItem('ed_last_tab', id);
-  clearBadge(id);
+  // Messages : le badge compte les non lus, il ne disparaît qu'à leur lecture
+  if (id !== 'messages') clearBadge(id);
   const mct = document.getElementById('mobile-current-tab');
   if (mct) mct.textContent = _currentTabs.find(t => t.id === id)?.label || '';
   renderFreshnessLabel(id);
@@ -5389,8 +5418,101 @@ setInterval(() => {
   if (activeTab) renderFreshnessLabel(activeTab);
 }, 60000);
 
+// Badges mémorisés par compte et par élève affiché (vue enfant comprise) : ils survivent
+// à un rechargement de la page jusqu'à la visite de l'onglet.
+function _badgesStorageKey() {
+  return `ed_badges_${_currentAccountId}_${_childEleveView?.id || getEleveId()}`;
+}
+
+function _saveTabBadges() {
+  try {
+    const kept = Object.fromEntries(Object.entries(tabBadges).filter(([, v]) => v > 0));
+    if (Object.keys(kept).length) localStorage.setItem(_badgesStorageKey(), JSON.stringify(kept));
+    else localStorage.removeItem(_badgesStorageKey());
+  } catch { /* stockage indisponible : badges en mémoire seulement */ }
+}
+
+// Appelée après chaque reconstruction de la barre d'onglets (connexion, changement de vue enfant)
+function restoreTabBadges() {
+  Object.keys(tabBadges).forEach(k => delete tabBadges[k]);
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(_badgesStorageKey()) || '{}') || {}; } catch { saved = {}; }
+  const tabIds = new Set(_currentTabs.map(t => t.id));
+  Object.entries(saved).forEach(([id, n]) => { if (tabIds.has(id) && n > 0) tabBadges[id] = n; });
+  _currentTabs.forEach(t => setBadge(t.id, tabBadges[t.id] || 0));
+}
+
+// Badge « nouveautés » : posé seulement s'il y a du nouveau (n'efface jamais un badge existant)
+function _setChangeBadge(tabId, n) {
+  if (n > 0) setBadge(tabId, n);
+}
+function badgeCountChanged(oldData, data) {
+  return edCache.defaultDiff(oldData, data) ? 1 : 0;
+}
+function badgeCountNotes(oldData, data) {
+  if (!edCache.defaultDiff(oldData?.notes, data?.notes)) return 0;
+  return Math.max(0, (data?.notes?.length || 0) - (oldData?.notes?.length || 0));
+}
+
+// Vérifie en arrière-plan les onglets qui ne sont pas affichés, pour poser leurs badges
+// dès l'ouverture ou le rechargement de l'appli (sinon ils n'apparaissaient qu'à la visite
+// de l'onglet, seul moment où son chargeur comparait les données au cache).
+// Ne refait une requête que si le cache de l'onglet est périmé (> 30 min) ; l'onglet actif
+// est laissé à son propre chargeur.
+const _checkTabUpdatesRunning = new Set(); // vues (élève affiché) en cours de vérification
+async function checkTabUpdates() {
+  if (!token || sessionExpired) return;
+  const eleveId = _childEleveView?.id || getEleveId();
+  if (!eleveId || _checkTabUpdatesRunning.has(eleveId)) return;
+  _checkTabUpdatesRunning.add(eleveId);
+  const tabIds = new Set(_currentTabs.map(t => t.id));
+  const sameView = () => (_childEleveView?.id || getEleveId()) === eleveId;
+  const isActive = id => document.querySelector('.tab.active')?.dataset?.tab === id;
+
+  // Lit le cache, le revalide s'il est périmé ; renvoie { old, fresh } (fresh = null si cache frais)
+  const revalidate = async (cacheKey, fetchFn) => {
+    const entry = await edCache.get(cacheKey);
+    if (entry && !edCache.isStale(entry)) return { old: entry.data, fresh: null };
+    const fresh = await fetchFn();
+    await edCache.set(cacheKey, fresh);
+    return { old: entry?.data ?? null, fresh };
+  };
+
+  const checks = [];
+  const checkChanges = (tabId, cacheKey, fetchFn, countFn, onData) => {
+    if (!tabIds.has(tabId) || isActive(tabId)) return;
+    checks.push(revalidate(cacheKey, fetchFn).then(({ old, fresh }) => {
+      if (!sameView()) return;
+      onData?.(fresh ?? old);
+      // Pas de badge au tout premier chargement (rien à comparer)
+      if (fresh && old) _setChangeBadge(tabId, countFn(old, fresh));
+    }));
+  };
+
+  checkChanges('notes',    `notes:${eleveId}`,    () => fetchNotesData(eleveId),    badgeCountNotes);
+  checkChanges('devoirs',  `devoirs:${eleveId}`,  () => fetchDevoirsData(eleveId),  badgeCountChanged, data => {
+    // Libellé « Devoirs (faits/total) » renseigné dès l'ouverture, sans visiter l'onglet
+    if (data && !devoirsCache) { devoirsCache = data; updateDevoirsTabCount(); }
+  });
+  checkChanges('absences', `absences:${eleveId}`, () => fetchAbsencesData(eleveId), badgeCountChanged);
+  const mon = getMondayOfWeek(0);
+  checkChanges('edt', `edt:${eleveId}:${mon.toISOString().substring(0,10)}`, () => fetchEdtData(eleveId, mon), badgeCountChanged);
+
+  // Messages : badge = nombre de reçus non lus (année en cours), qu'il y ait du nouveau ou non
+  if (tabIds.has('messages') && !isActive('messages')) {
+    checks.push(revalidate(`messages:${eleveId}:`, () => fetchMessagesData(eleveId, '')).then(({ old, fresh }) => {
+      if (sameView() && !isActive('messages')) setBadge('messages', countUnreadMessages(fresh ?? old));
+    }));
+  }
+
+  const results = await Promise.allSettled(checks);
+  results.filter(r => r.status === 'rejected').forEach(r => console.warn('Vérification des nouveautés :', r.reason?.message || r.reason));
+  _checkTabUpdatesRunning.delete(eleveId);
+}
+
 function setBadge(tabId, count) {
   tabBadges[tabId] = count;
+  _saveTabBadges();
   const dot = document.getElementById('mobile-nav-badge');
   if (dot) dot.classList.toggle('visible', Object.values(tabBadges).some(v => v > 0));
   const tabEl = document.querySelector(`.tab[data-tab="${tabId}"]`);
@@ -5824,6 +5946,8 @@ async function openMessageDialog(msgId) {
       if (subj) { subj.style.fontWeight = '400'; }
     }
     edCache.delete(`messages:${eleveId}:${document.getElementById('msg-annee')?.value || ''}`);
+    if ((document.getElementById('msg-annee')?.value || '') === '' && msgData?.messages)
+      setBadge('messages', countUnreadMessages(msgData.messages));
   }
 
   // Afficher dans le panneau latéral
