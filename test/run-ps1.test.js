@@ -91,7 +91,7 @@ test('run.ps1 : le code (hors commentaires) est en ASCII pur', () => {
 
 // ---- Le comportement reel de run.ps1 : -SansNavigateur et le mode HTTP --------------------------------------------
 //
-// Contrat dont depend le Gestionnaire d'applications (D:\Documents\Martial\Gestionnaire-de-mes-applications), qui demarre
+// Contrat dont depend le Gestionnaire d'applications (D:\Documents\Apps\Gestionnaire-de-mes-applications), qui demarre
 // ce serveur sur un PC Windows par SSH, sans personne devant l'ecran : avec -SansNavigateur, run.ps1 n'ouvre jamais le
 // navigateur, ne pose jamais de question (Read-Host) et rend 0 si le proxy repond sur son port, 1 sinon. En mode HTTP
 // (-http, ou fichier mode-http dans le dossier), il lance le proxy avec HTTP_MODE=1 et le sonde en HTTP : aucun
