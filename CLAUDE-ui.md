@@ -228,5 +228,8 @@ body.dark .postit-content [style*="background"] { background: transparent !impor
 ## Largeur onglets stable au bold
 `.tab::before` avec `data-label` — empêche le saut de largeur lors du bold de l'onglet actif :
 ```css
-.tab::before { content: attr(data-label); height: 0; overflow: hidden; font-weight: bold; display: block; }
+.tab { display: inline-grid; }                                   /* texte : ligne 1, colonne 1 */
+.tab::before { content: attr(data-label); grid-area: 2 / 1; height: 0; visibility: hidden; font-weight: 500; }
+.tab-badge { grid-area: 1 / 2; }                                  /* pastille à droite du texte */
 ```
+Ne pas revenir à un flex en colonne : la pastille `.tab-badge` passait alors **sous** le texte de l'onglet.
