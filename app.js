@@ -1623,6 +1623,25 @@ function applyDevoirSelection() {
   });
 }
 
+// Pièces jointes du cahier de texte (devoirs et contenus de séances), téléchargeables au clic
+function renderCdtDocs(docs) {
+  if (!docs || !docs.length) return '';
+  return `<div style="margin-top:10px;padding:8px 10px;background:var(--bg3);border-radius:8px;border:1px solid var(--border)">
+    <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pièces jointes (${docs.length})</div>
+    ${docs.map(doc => {
+      const nom = doc.libelle || doc.name || 'Document';
+      const enc = encodeURIComponent(nom).replace(/'/g, '%27');
+      return `
+      <div onclick="downloadDevoirDoc(${doc.id},decodeURIComponent('${enc}'))"
+        style="display:flex;align-items:center;gap:6px;padding:4px;border-radius:4px;cursor:pointer;font-size:13px"
+        onmouseover="this.style.background='var(--bg4)'" onmouseout="this.style.background='transparent'">
+        <span>${getFileIcon(nom)}</span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${nom}</span>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
 async function openDevoirDialog(encodedData, triggerEl) {
   const d = JSON.parse(decodeURIComponent(encodedData));
   const dark = document.body.classList.contains('dark');
@@ -1664,20 +1683,6 @@ async function openDevoirDialog(encodedData, triggerEl) {
   const eleveId = _childEleveView?.id || getEleveId();
   const cacheKey = `devoirs-detail:${eleveId}:${d.date}`;
 
-  const renderDocs = (docs) => {
-    if (!docs || !docs.length) return '';
-    return `<div style="margin-top:10px;padding:8px 10px;background:var(--bg3);border-radius:8px;border:1px solid var(--border)">
-      <div style="font-size:11px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pièces jointes (${docs.length})</div>
-      ${docs.map(doc => `
-        <div onclick="downloadDevoirDoc(${doc.id},'${(doc.libelle||doc.name||'document').replace(/'/g,"\'")}')"
-          style="display:flex;align-items:center;gap:6px;padding:4px;border-radius:4px;cursor:pointer;font-size:13px"
-          onmouseover="this.style.background='var(--bg4)'" onmouseout="this.style.background='transparent'">
-          <span>${getFileIcon(doc.libelle||doc.name||'')}</span>
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${doc.libelle||doc.name||'Document'}</span>
-        </div>`).join('')}
-    </div>`;
-  };
-
   const renderDetail = (dayData) => {
     const contentEl = document.getElementById('devoir-detail-content');
     if (!contentEl) return;
@@ -1710,7 +1715,7 @@ async function openDevoirDialog(encodedData, triggerEl) {
     const aFaireItems = aFaireArr.map(af => {
       const texte = af.contenu ? cleanHtml(b64d(af.contenu)) : '';
       const afDocs = af.documents || [];
-      const docsHtml = renderDocs(afDocs);
+      const docsHtml = renderCdtDocs(afDocs);
       return (texte || docsHtml) ? `<div style="padding:8px;border-radius:6px;background:var(--bg3);border:1px solid var(--border);margin-top:6px;line-height:1.6">
         ${texte}${docsHtml}
       </div>` : '';
@@ -1720,7 +1725,7 @@ async function openDevoirDialog(encodedData, triggerEl) {
     contentEl.innerHTML = `
       ${contenu ? `<div style="margin-bottom:10px"><div style="font-size:11px;font-weight:600;color:var(--text4);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">Contenu de séance</div><div style="line-height:1.6">${contenu}</div></div>` : ''}
       ${aFaireItems ? `<div><div style="font-size:11px;font-weight:600;color:var(--text4);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">À faire</div>${aFaireItems}</div>` : ''}
-      ${matDocs.length ? renderDocs(matDocs) : ''}
+      ${matDocs.length ? renderCdtDocs(matDocs) : ''}
       ${!contenu && !aFaireItems && !matDocs.length ? '<span style="color:var(--text4)">Aucun détail disponible.</span>' : ''}`;
   };
 
@@ -2472,14 +2477,17 @@ function _renderSeancesFiltered() {
     const contenuSrc = m.contenuDeSeance?.contenu || '';
     const contenuRaw = contenuSrc ? cleanHtml(b64d(contenuSrc)).trim() : '';
     const contenu = contenuRaw.replace(/<[^>]*>/g, '').trim() ? contenuRaw : '';
-    if (!contenu) return '';
+    // Une séance peut n'avoir qu'un document, sans texte : ne pas la masquer
+    const docsHtml = renderCdtDocs(m.contenuDeSeance?.documents);
+    if (!contenu && !docsHtml) return '';
     return `<div style="margin-bottom:10px;padding:10px 12px;border-radius:8px;background:var(--bg3);border:1px solid var(--border)">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
         <span style="font-weight:600;font-size:14px">${m.matiere}</span>
         ${m.interrogation ? '<span class="devoir-badge badge-interro">Interro</span>' : ''}
         ${m.nomProf ? `<span style="font-size:12px;color:var(--text4);margin-left:auto">${m.nomProf}</span>` : ''}
       </div>
-      <div style="font-size:14px;line-height:1.6">${contenu}</div>
+      ${contenu ? `<div style="font-size:14px;line-height:1.6">${contenu}</div>` : ''}
+      ${docsHtml}
     </div>`;
   }
 
@@ -6145,7 +6153,7 @@ async function unarchiveMessage(msgId) {
 
 function getFileIcon(filename) {
   const ext = filename.split('.').pop().toLowerCase();
-  const icons = { pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊', ppt: '📑', pptx: '📑', jpg: '🖼', jpeg: '🖼', png: '🖼', gif: '🖼', zip: '🗜', rar: '🗜', mp4: '🎬', mp3: '🎵' };
+  const icons = { pdf: '📄', doc: '📝', docx: '📝', xls: '📊', xlsx: '📊', ppt: '📑', pptx: '📑', pps: '📑', ppsx: '📑', jpg: '🖼', jpeg: '🖼', png: '🖼', gif: '🖼', zip: '🗜', rar: '🗜', mp4: '🎬', mp3: '🎵' };
   return icons[ext] || '📎';
 }
 
@@ -6162,6 +6170,8 @@ async function triggerDownload(url, fetchOptions, filename) {
     xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     ppt:'application/vnd.ms-powerpoint',
     pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    pps:'application/vnd.ms-powerpoint',
+    ppsx:'application/vnd.openxmlformats-officedocument.presentationml.slideshow',
     jpg:'image/jpeg', jpeg:'image/jpeg', png:'image/png', gif:'image/gif', webp:'image/webp',
     zip:'application/zip', rar:'application/x-rar-compressed',
     txt:'text/plain',

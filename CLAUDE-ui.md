@@ -45,6 +45,9 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Badge `#seances-matiere-badge` sur le bouton filtre quand un sous-ensemble est sélectionné
 - `_seancesMatieresFilter = null` → toutes les matières affichées ; `Set<string>` → filtre actif
 
+## Séances et devoirs — pièces jointes
+- `renderCdtDocs(docs)` : encadré « Pièces jointes (N) », une ligne cliquable par fichier → `downloadDevoirDoc()`. Utilisée par le détail d'un devoir et par les contenus de séances (`contenuDeSeance.documents`)
+
 ## Espaces de travail — explorateur
 - Layout `.espaces-layout` (flex row) : `#espaces-list` (liste gauche, 200px) + `#espaces-detail` (contenu droit)
 - Arborescence : `_espaceNavPath` est une pile de nœuds ; `renderEspaceExplorer()` affiche toujours le dernier

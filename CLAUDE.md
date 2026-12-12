@@ -110,6 +110,10 @@ function decodeHtmlEntities(html) {
 ### Type de fichier cahier de texte
 `FICHIER_CDT` (pas `CLOUD_ELEVE`) pour les pièces jointes du cahier de texte.
 
+### Contenus de séances — documents joints invisibles
+`_renderSeancesFiltered()` n'affichait que `contenuDeSeance.contenu` : les documents de `contenuDeSeance.documents` (mêmes champs et même type `FICHIER_CDT` que ceux des devoirs) étaient ignorés, et une séance avec un document mais sans texte était entièrement masquée.
+Fix : `renderCdtDocs(docs)`, fonction commune aux devoirs et aux séances (ne pas la dupliquer) ; une séance n'est masquée que si elle n'a ni texte ni document. Le nom du fichier passe par `encodeURIComponent` + `%27` : l'ancien `.replace(/'/g,"\'")` des devoirs était sans effet et cassait le clic sur un nom avec apostrophe.
+
 ### Marquage lu messages — compte parent
 Pour un compte élève, le marquage lu utilise une requête séparée `verbe=put`. Pour un compte parent (`/v3/familles/`), cette requête n'a pas d'effet → `openMessageDialog()` n'envoie le `verbe=put` que si `_childEleveView || typeCompte === 'E'`.  
 Le fetch du contenu utilise `verbe=get` pour **tous** les comptes (élève et parent). `_contentVerbe` est donc une constante `'get'` — pas de conditionnelle élève/parent.
