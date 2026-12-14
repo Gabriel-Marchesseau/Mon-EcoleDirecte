@@ -1361,7 +1361,8 @@ function shutdownApp() {
 }
 
 function logout() {
-  edCache.clear();
+  edCache.clear();   // garde les mémos (clé par compte), efface tout le reste
+  resetMemos();      // ceux de ce compte ne doivent rester ni en mémoire ni à l'écran
   sessionExpired = false;
   token = ''; accountData = null;
   notesData = null; notesPeriod = null;
@@ -7856,10 +7857,18 @@ async function loadMemos() {
   const cacheKey = `memos:${eleveId}`;
   document.getElementById('spin-memos').style.display = 'inline';
   const entry = await edCache.get(cacheKey).catch(() => null);
+  if (eleveId !== getEleveId()) return; // compte changé pendant la lecture
   memosCache = entry ? (entry.data || []) : [];
   renderMemosFromCache();
   updateFreshnessLabel('memos', entry?.ts || Date.now());
   document.getElementById('spin-memos').style.display = 'none';
+}
+
+function resetMemos() {
+  memosCache = [];
+  renderMemosFromCache();
+  _resetMemoDetailPanel();
+  memoBack();
 }
 
 async function saveMemos() {
