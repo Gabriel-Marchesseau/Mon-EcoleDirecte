@@ -353,15 +353,19 @@ server.on('request', async (req, res) => {
     return;
   }
 
-  let body = '';
-  req.on('data', chunk => body += chunk);
+  const bodyChunks = [];
+  req.on('data', chunk => bodyChunks.push(chunk));
   req.on('end', async () => {
+    // Pièce jointe (multipart) : octets transmis tels quels, une conversion en texte abîmerait le fichier
+    const isUpload = /^multipart\/form-data/i.test(req.headers['content-type'] || '');
+    const body = isUpload ? Buffer.concat(bodyChunks) : Buffer.concat(bodyChunks).toString('utf8');
     const t0 = Date.now();
     const method = req.method;
     if (DEBUG) {
       const methodColor = method === 'GET' ? CYAN(method) : method === 'POST' ? GREEN(method) : YELLOW(method);
       log(BOLD(`[${new Date().toLocaleTimeString()}]`) + ` ${methodColor} ${targetPath}`);
-      if (body) {
+      if (isUpload) log(GRAY(`  → Body: [multipart, ${body.length} octets]`));
+      else if (body) {
         try { log(GRAY('  → Body: ') + decodeURIComponent(body).substring(0, 200)); }
         catch(e) { log(GRAY('  → Body: ') + body.substring(0, 200)); }
       }
@@ -377,6 +381,7 @@ server.on('request', async (req, res) => {
       if (req.headers['2fa-token'])  extraHeaders['2fa-token']  = req.headers['2fa-token'];
       if (req.headers['x-gtk'])      extraHeaders['X-Gtk']      = req.headers['x-gtk'];
       if (req.headers['x-apisver'])  extraHeaders['X-ApisVer']  = req.headers['x-apisver'];
+      if (isUpload)                  extraHeaders['Content-Type'] = req.headers['content-type'];
       // Pour les PJ en GET, récupérer le token depuis le query string si absent du header
       if (targetPath.includes('/pj/')) {
         const qs = new URLSearchParams(parsedUrl.search || '');

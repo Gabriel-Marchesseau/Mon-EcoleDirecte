@@ -32,6 +32,7 @@ run.ps1                     # Script de lancement PowerShell (cf. section « run
 register-protocol.ps1       # Inscrit (ou retire, -Remove) le protocole mon-ecoledirecte-start:// dans HKCU (bouton « Démarrer le serveur » de la page d'attente, Windows)
 test/run-ps1.test.js        # Tests de run.ps1 — `npm test` (node --test)
 test/register-protocol.test.js  # Vrai script sur une clé HKCU temporaire
+test/pieces-jointes.test.js # Pièces jointes des messages : vrai code d'app.js (vm) → vrai proxy.js → faux EcoleDirecte local
 test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 Installer_Mon_EcoleDirecte.bat
 Lancer_Mon_EcoleDirecte.bat
@@ -135,8 +136,15 @@ Quand un cours `isAnnule: true` se chevauche avec un cours non-annulé le même 
 ### Événements exceptionnels sans texte (typeCours === 'EVENEMENT')
 Certains événements EcoleDirecte ont `text: " "` vide. Dans ce cas, `renderEdtGrid()` affiche `typeCours` comme libellé principal et la première ligne de `classe` comme sous-détail. Le dialog reçoit `classe` et l'affiche dans une ligne dédiée (🏫).
 
-### Envoi de message — payload compte parent (code 550)
-`getMsgPayloadParent()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  
+### Envoi de message — pièces jointes affichées mais jamais envoyées
+`newMsgAttachments` était rempli et affiché, mais lu par aucun envoi : les fichiers ajoutés ne partaient jamais (envoi, brouillon, Répondre, Transférer), sans avertissement.  
+Fix (2026-12-14) : `submitNewMessage()`, commune à l'envoi et au brouillon, téléverse chaque fichier (`uploadMsgAttachment()`, protocole dans CLAUDE-api.md), **puis** poste le message. Au premier échec rien n'est posté, l'erreur s'affiche et la saisie reste. Le formulaire est figé (`inert`) pendant l'envoi ; fermer la fenêtre pendant le téléversement annule l'envoi.  
+Côté `proxy.js`, le corps d'une requête `multipart/form-data` reste un `Buffer` et garde son `Content-Type` : ne pas revenir à `body += chunk`, qui abîme tout fichier binaire.  
+**Deux erreurs corrigées au passage**, d'après le code public de l'appli officielle : le compte élève envoyait `{subject, body, to, isDraft}`, un format inconnu de l'appli officielle (elle utilise `{message, anneeMessages}` pour tous les comptes) ; le compte parent envoyait `2` pour un enseignant, `3` pour un personnel et `1` en réponse, alors que **`1` et `2` désignent des parents d'élèves**. Codes corrects dans `MSG_RECIPIENT_TYPES` ; un destinataire sans type connu bloque l'envoi, jamais de valeur par défaut.  
+**Pas encore essayé avec un vrai message** (2026-12-14) : seulement devant un faux EcoleDirecte local (`test/pieces-jointes.test.js`, 13 mutations détectées, et la vraie fenêtre dans un navigateur).
+
+### Envoi de message — code 550
+`getMsgPayload()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  
 `transfertFiles: []` et `files: []` doivent toujours être présents dans le payload (même sans transfert).
 
 ### Envoi de message — désactivé en vue enfant
@@ -258,7 +266,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (`run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… »).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… »).
 
 ---
 

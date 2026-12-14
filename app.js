@@ -7354,15 +7354,20 @@ function removeRecipient(id) {
   renderNewMsgChips();
 }
 
-function handleMsgFileDrop(e) {
-  const files = Array.from(e.dataTransfer.files);
-  files.forEach(f => { if (!newMsgAttachments.find(x => x.name === f.name)) newMsgAttachments.push(f); });
+function addMsgAttachments(files) {
+  const tooBig = files.filter(f => f.size > MSG_MAX_FILE_MB * 1024 * 1024);
+  files.forEach(f => { if (!tooBig.includes(f) && !newMsgAttachments.find(x => x.name === f.name)) newMsgAttachments.push(f); });
   renderAttachmentList();
+  if (tooBig.length) setMsgStatus(`Trop volumineux (${MSG_MAX_FILE_MB} Mo maximum), non ajouté : ${tooBig.map(f => f.name).join(', ')}`, '#b91c1c');
+  else setMsgStatus('', '');
+}
+
+function handleMsgFileDrop(e) {
+  addMsgAttachments(Array.from(e.dataTransfer.files));
 }
 
 function handleMsgFileInput(input) {
-  Array.from(input.files).forEach(f => { if (!newMsgAttachments.find(x => x.name === f.name)) newMsgAttachments.push(f); });
-  renderAttachmentList();
+  addMsgAttachments(Array.from(input.files));
   input.value = '';
 }
 
@@ -7647,65 +7652,94 @@ function toggleRecipient(id, nom, type) {
 
 // ── Envoi / brouillon ──────────────────────────────────────────────────────
 
-function getMsgPayload(isDraft) {
-  const subject = document.getElementById('new-msg-subject')?.value.trim() || '';
-  const body    = document.getElementById('new-msg-body')?.innerHTML || '';
-  const to = newMsgRecipients.map(r => ({ id: r.id, typeDestinataire: r.type === 'teachers' ? 'P' : r.type === 'staff' ? 'A' : r.type === 'workspaces' ? 'P' : 'L' }));
-  const payload = { subject, body: btoa(unescape(encodeURIComponent(body))), to, isDraft: isDraft ? 1 : 0 };
-  if (_newMsgForwardId) {
-    payload.forwardId = _newMsgForwardId;
-    payload.transfertFiles = _newMsgForwardFiles;
-  }
-  return payload;
+const MSG_MAX_FILE_MB = 100; // limite de l'appli officielle
+
+// Codes EcoleDirecte des destinataires. '1' et '2' désignent les PARENTS d'élèves : ne jamais
+// les prendre comme valeur par défaut, le message pourrait partir à quelqu'un d'autre.
+const MSG_RECIPIENT_TYPES = { teachers: 'P', staff: 'A', tutors: 'T' };
+
+// Un membre d'espace de travail porte son code dans `type`, l'expéditeur d'un message reçu dans `role`
+function getMsgRecipientType(r) {
+  const type = r._raw ? (r._raw.type || r._raw.role || r._raw.typeDestinataire) : MSG_RECIPIENT_TYPES[r.type];
+  if (!type) throw new Error(`type du destinataire « ${r.nom} » inconnu. Rien n'a été envoyé ni enregistré.`);
+  return String(type);
 }
 
-function getMsgPayloadParent(isDraft) {
+// Même format pour tous les comptes, comme l'appli officielle. `uploadedFiles` : retours de uploadMsgAttachment().
+function getMsgPayload(isDraft, uploadedFiles = []) {
   const subject = document.getElementById('new-msg-subject')?.value.trim() || '';
   const body    = document.getElementById('new-msg-body')?.innerHTML || '';
   const content = btoa(unescape(encodeURIComponent(body)));
-  const eleveId = getEleveId();
   const annee   = document.getElementById('msg-annee')?.value || '';
+  const { eleveId, isParent } = getMsgAccount();
   const now = new Date();
   const pad = n => String(n).padStart(2, '0');
   const date = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 
-  const destinataires = newMsgRecipients.map(r => {
-    if (r._raw) {
-      const raw = r._raw;
-      const typeNum = String(raw.type || raw.typeDestinataire || '1');
-      return {
-        civilite: raw.civilite || '', nom: raw.nom || '', prenom: raw.prenom || '', particule: raw.particule || '',
-        type: typeNum, id: raw.id, sexe: raw.sexe || '', matiere: raw.matiere || '',
-        classe: raw.classe || { id: 0, libelle: '', code: '' },
-        photo: raw.photo || '', badge: raw.badge || '', etablissements: raw.etablissements || [],
-        responsable: raw.responsable || { id: 0, typeResp: '', versQui: '', contacts: [] },
-        fonction: raw.fonction || { id: 0, libelle: '' },
-        isPP: raw.isPP || false, isSelected: true,
-        uniqID: raw.uniqID || `${raw.id}_${typeNum}_0_0`, idRegime: raw.idRegime || 0, to_cc_cci: 'to'
-      };
-    }
-    const typeNum = r.type === 'teachers' ? '2' : r.type === 'staff' ? '3' : r.type === 'tutors' ? '4' : '1';
-    const parts = r.nom.trim().split(/\s+/);
-    const nom = parts.length > 1 ? parts.slice(1).join(' ') : r.nom;
-    const prenom = parts.length > 1 ? parts[0] : '';
-    return {
-      civilite: '', nom, prenom, particule: '', type: typeNum, id: r.id, sexe: '', matiere: '',
-      classe: { id: 0, libelle: '', code: '' }, photo: '', badge: '', etablissements: [],
-      responsable: { id: 0, typeResp: '', versQui: '', contacts: [] }, fonction: { id: 0, libelle: '' },
-      isPP: false, isSelected: true, uniqID: `${r.id}_${typeNum}_0_0`, idRegime: 0, to_cc_cci: 'to'
-    };
+  // Un groupe par type de destinataire ('W' : choisis dans un espace de travail)
+  const groupes = new Map();
+  newMsgRecipients.forEach(r => {
+    const type = getMsgRecipientType(r);
+    const groupe = r.type === 'workspaces' ? 'W' : type;
+    if (!groupes.has(groupe)) groupes.set(groupe, []);
+    groupes.get(groupe).push(buildMsgRecipient(r, type));
   });
 
   const msg = {
     subject, content,
-    groupesDestinataires: [{ destinataires, selection: { type: 'W' } }],
+    groupesDestinataires: [...groupes].map(([type, destinataires]) => ({ destinataires, selection: { type } })),
     transfertFiles: _newMsgForwardFiles || [],
-    files: _newMsgForwardFiles || [],
+    files: [...uploadedFiles, ...(_newMsgForwardFiles || [])],
     date, read: true,
-    from: { role: '1', id: eleveId, read: true }, brouillon: isDraft
+    from: { role: isParent ? '1' : 'E', id: eleveId, read: true }, brouillon: isDraft
   };
   if (_newMsgForwardId) msg.forwardId = _newMsgForwardId;
   return { message: msg, anneeMessages: annee };
+}
+
+function buildMsgRecipient(r, type) {
+  const raw = r._raw || {};
+  let nom = raw.nom || '', prenom = raw.prenom || '';
+  if (!r._raw) {
+    const parts = r.nom.trim().split(/\s+/);
+    nom = parts.length > 1 ? parts.slice(1).join(' ') : r.nom;
+    prenom = parts.length > 1 ? parts[0] : '';
+  }
+  return {
+    civilite: raw.civilite || '', nom, prenom, particule: raw.particule || '',
+    type, id: r.id, sexe: raw.sexe || '', matiere: raw.matiere || '',
+    classe: raw.classe || { id: 0, libelle: '', code: '' },
+    photo: raw.photo || '', badge: raw.badge || '', etablissements: raw.etablissements || [],
+    responsable: raw.responsable || { id: 0, typeResp: '', versQui: '', contacts: [] },
+    fonction: raw.fonction || { id: 0, libelle: '' },
+    isPP: raw.isPP || false, isSelected: true,
+    uniqID: raw.uniqID || `${r.id}_${type}_0_0`, idRegime: raw.idRegime || 0, to_cc_cci: 'to'
+  };
+}
+
+function getMsgAccount() {
+  const acc = accountData?.accounts ? accountData.accounts[0] : accountData;
+  return { eleveId: _childEleveView?.id || getEleveId(), isParent: !_childEleveView && acc?.typeCompte !== 'E' };
+}
+
+function getMsgHeaders() {
+  const headers = { 'X-Token': token, 'X-ApisVer': API_VERSION };
+  if (twoFaToken) headers['2fa-token'] = twoFaToken;
+  return headers;
+}
+
+// Dépose un fichier dans l'espace temporaire d'EcoleDirecte et renvoie l'entrée à mettre dans `files` du message.
+// Pas de Content-Type : le navigateur le pose lui-même, avec la délimitation multipart.
+async function uploadMsgAttachment(file) {
+  try {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const resp = await fetch(`${getProxy()}/v3/televersement.awp?verbe=post&v=${API_VERSION}`, { method: 'POST', headers: getMsgHeaders(), body: form });
+    const data = await resp.json();
+    if (data.code !== 200 || !data.data?.unc) throw new Error(data.message || data.error || `Code ${data.code}`);
+    const libelle = data.data.libelle || file.name;
+    return { id: '0', libelle, displayText: libelle, unc: data.data.unc };
+  } catch(e) { throw new Error(`pièce jointe « ${file.name} » non transmise (${e.message}). Rien n'a été envoyé ni enregistré.`); }
 }
 
 function setMsgStatus(msg, color) {
@@ -7713,49 +7747,58 @@ function setMsgStatus(msg, color) {
   if (el) { el.textContent = msg; el.style.color = color; }
 }
 
+// Fige la saisie pendant l'envoi ; l'en-tête (bouton ×) et la ligne d'état restent actifs
+function setMsgFormLocked(overlay, locked) {
+  [...overlay.firstElementChild.children].slice(1, -1).forEach(el => {
+    el.inert = locked;
+    el.style.opacity = locked ? '0.6' : '';
+  });
+}
+
+// Téléverse les pièces jointes, PUIS poste le message. Au premier échec, rien n'est posté et la saisie reste.
+// Fermer la fenêtre pendant le téléversement annule l'envoi.
+async function submitNewMessage(isDraft, pendingLabel, successLabel) {
+  const overlay = document.getElementById('new-msg-overlay');
+  if (!overlay) return;
+  setMsgFormLocked(overlay, true);
+  try {
+    const { eleveId, isParent } = getMsgAccount();
+    const endpoint = `${getProxy()}/v3/${isParent ? 'familles' : 'eleves'}/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`;
+    getMsgPayload(isDraft); // destinataire invalide : échouer avant de téléverser quoi que ce soit
+    const uploadedFiles = [];
+    for (const [i, file] of newMsgAttachments.entries()) {
+      setMsgStatus(`Pièce jointe ${i + 1}/${newMsgAttachments.length} : ${file.name}…`, 'var(--text3)');
+      uploadedFiles.push(await uploadMsgAttachment(file));
+      if (!overlay.isConnected) return;
+    }
+    setMsgStatus(pendingLabel, 'var(--text3)');
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { ...getMsgHeaders(), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `data=${encodeURIComponent(JSON.stringify(getMsgPayload(isDraft, uploadedFiles)))}`
+    });
+    const data = await resp.json();
+    if (data.code !== 200) throw new Error(data.message || data.error || `Code ${data.code}`);
+    if (overlay.isConnected) setMsgStatus(successLabel, '#15803d');
+    setTimeout(() => { overlay.remove(); loadMessages(); }, 1200);
+  } catch(e) {
+    if (!overlay.isConnected) return;
+    setMsgFormLocked(overlay, false);
+    setMsgStatus(`Erreur : ${e.message}`, '#b91c1c');
+  }
+}
+
 async function sendNewMessage() {
   if (!newMsgRecipients.length) { setMsgStatus('Ajoutez au moins un destinataire.', '#b91c1c'); return; }
   const subject = document.getElementById('new-msg-subject')?.value.trim();
   if (!subject) { setMsgStatus('Le sujet est obligatoire.', '#b91c1c'); return; }
   const actionLabel = _newMsgMode === 'reply' ? 'Réponse' : _newMsgMode === 'forward' ? 'Transfert' : 'Envoi';
-  setMsgStatus(`${actionLabel} en cours…`, 'var(--text3)');
-  try {
-    const eleveId = _childEleveView?.id || getEleveId();
-    const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
-    const isParent = !_childEleveView && _acc?.typeCompte !== 'E';
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
-    if (twoFaToken) headers['2fa-token'] = twoFaToken;
-    const endpoint = isParent
-      ? `${getProxy()}/v3/familles/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`
-      : `${getProxy()}/v3/eleves/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`;
-    const payload = isParent ? getMsgPayloadParent(false) : getMsgPayload(false);
-    const resp = await fetch(endpoint, { method: 'POST', headers, body: `data=${encodeURIComponent(JSON.stringify(payload))}` });
-    const data = await resp.json();
-    if (data.code !== 200) throw new Error(data.message || `Code ${data.code}`);
-    const successLabel = _newMsgMode === 'reply' ? 'Réponse envoyée !' : _newMsgMode === 'forward' ? 'Message transféré !' : 'Message envoyé !';
-    setMsgStatus(successLabel, '#15803d');
-    setTimeout(() => { document.getElementById('new-msg-overlay')?.remove(); loadMessages(); }, 1200);
-  } catch(e) { setMsgStatus(`Erreur : ${e.message}`, '#b91c1c'); }
+  const successLabel = _newMsgMode === 'reply' ? 'Réponse envoyée !' : _newMsgMode === 'forward' ? 'Message transféré !' : 'Message envoyé !';
+  await submitNewMessage(false, `${actionLabel} en cours…`, successLabel);
 }
 
 async function saveMsgDraft() {
-  setMsgStatus('Enregistrement…', 'var(--text3)');
-  try {
-    const eleveId = _childEleveView?.id || getEleveId();
-    const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
-    const isParent = !_childEleveView && _acc?.typeCompte !== 'E';
-    const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
-    if (twoFaToken) headers['2fa-token'] = twoFaToken;
-    const endpoint = isParent
-      ? `${getProxy()}/v3/familles/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`
-      : `${getProxy()}/v3/eleves/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`;
-    const payload = isParent ? getMsgPayloadParent(true) : getMsgPayload(true);
-    const resp = await fetch(endpoint, { method: 'POST', headers, body: `data=${encodeURIComponent(JSON.stringify(payload))}` });
-    const data = await resp.json();
-    if (data.code !== 200) throw new Error(data.message || `Code ${data.code}`);
-    setMsgStatus('Brouillon enregistré !', '#15803d');
-    setTimeout(() => { document.getElementById('new-msg-overlay')?.remove(); loadMessages(); }, 1200);
-  } catch(e) { setMsgStatus(`Erreur : ${e.message}`, '#b91c1c'); }
+  await submitNewMessage(true, 'Enregistrement…', 'Brouillon enregistré !');
 }
 
 // Restauration de session — UI seulement, sans appel réseau pour ne pas perturber le GTK
