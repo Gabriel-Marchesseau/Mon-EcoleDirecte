@@ -872,7 +872,7 @@ async function openProfile() {
       <button onclick="this.closest('.dlg-overlay').remove();logout()" title="Se déconnecter">
         <span class="pma-icon">⏏</span>Déconnexion
       </button>
-      <button onclick="shutdownApp()" title="Fermer l'application">
+      <button class="shutdown-btn" onclick="shutdownApp()" title="Fermer l'application">
         <span class="pma-icon">${powerIcon(20)}</span>Fermer
       </button>
     </div>
