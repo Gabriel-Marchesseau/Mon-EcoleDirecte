@@ -6006,6 +6006,9 @@ async function openMessageDialog(msgId) {
         <button onclick="editDraft(${msgId}, this)" style="display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;font-weight:500;cursor:pointer">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Modifier
         </button>
+        <button onclick="deleteDraft(${msgId}, this)" style="display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;font-weight:500;cursor:pointer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>Supprimer
+        </button>
       </div>` : !_childEleveView ? `<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
         <button onclick="replyMessage(${msgId})" style="display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;font-weight:500;cursor:pointer">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 4l4-3v2h2c3 0 5 2 5 5 0-2-2-3-5-3H6v2L2 4z" fill="currentColor"/></svg>Répondre
@@ -6158,7 +6161,7 @@ function closeMessagePanel() {
   }
 }
 
-async function _doArchiveAction(msgId, action) {
+async function _doMessageAction(msgId, action, { verbe = 'put', ...extra } = {}) {
   const eleveId = getEleveId();
   const annee = document.getElementById('msg-annee')?.value || '';
   const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
@@ -6167,9 +6170,9 @@ async function _doArchiveAction(msgId, action) {
     : `/v3/familles/${eleveId}/messages.awp`;
   const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
   if (twoFaToken) headers['2fa-token'] = twoFaToken;
-  const resp = await fetch(`${getProxy()}${msgBase}?verbe=put&v=${API_VERSION}`, {
+  const resp = await fetch(`${getProxy()}${msgBase}?verbe=${verbe}&v=${API_VERSION}`, {
     method: 'POST', headers,
-    body: `data=${encodeURIComponent(JSON.stringify({ action, ids: [msgId], anneeMessages: annee }))}`
+    body: `data=${encodeURIComponent(JSON.stringify({ action, ids: [msgId], anneeMessages: annee, ...extra }))}`
   });
   const data = await resp.json();
   if (data.code !== 200) throw new Error(data.message || `Erreur ${data.code}`);
@@ -6179,13 +6182,23 @@ async function _doArchiveAction(msgId, action) {
 }
 
 async function archiveMessage(msgId) {
-  try { await _doArchiveAction(msgId, 'archiver'); }
+  try { await _doMessageAction(msgId, 'archiver'); }
   catch(e) { alert(`Erreur lors de l'archivage : ${e.message}`); }
 }
 
 async function unarchiveMessage(msgId) {
-  try { await _doArchiveAction(msgId, 'desarchiver'); }
+  try { await _doMessageAction(msgId, 'desarchiver'); }
   catch(e) { alert(`Erreur lors du désarchivage : ${e.message}`); }
+}
+
+const MSG_DOSSIER_BROUILLONS = -5;
+
+async function deleteDraft(msgId, btn) {
+  const sujet = cachedMessages[msgId]?.subject || '(Sans sujet)';
+  if (!window.confirm(`Supprimer le brouillon "${sujet}" ? Cette action est irréversible.`)) return;
+  btn.disabled = true;
+  try { await _doMessageAction(msgId, 'supprimer', { verbe: 'delete', idDossier: MSG_DOSSIER_BROUILLONS }); }
+  catch(e) { btn.disabled = false; alert(`Erreur lors de la suppression du brouillon : ${e.message}`); }
 }
 
 function getFileIcon(filename) {

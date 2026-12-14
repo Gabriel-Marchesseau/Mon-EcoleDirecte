@@ -145,7 +145,7 @@ Vérifié sur le vrai EcoleDirecte par Martial le 2026-12-14 (compte parent) : b
 
 ### Messages — brouillon invisible après enregistrement, et impossible à modifier
 Après un envoi ou un enregistrement, `loadMessages()` relisait la liste dans le cache encore frais (30 min) : le message n'apparaissait qu'après un rechargement. Fix : `submitNewMessage()` supprime d'abord l'entrée `messages:…` (et `msg-content:…` du brouillon modifié).  
-Un brouillon ne proposait que Répondre / Transférer ; il a maintenant un bouton « Modifier » (`editDraft()`, protocole dans CLAUDE-api.md). Si son contenu ne peut pas être lu, la fenêtre ne s'ouvre pas : l'enregistrer à moitié chargé écraserait l'original. **Modification essayée seulement devant un faux EcoleDirecte** (2026-12-14) : à confirmer sur le vrai que le brouillon est remplacé et non dupliqué.
+Un brouillon ne proposait que Répondre / Transférer ; il a maintenant un bouton « Modifier » (`editDraft()`, protocole dans CLAUDE-api.md). Si son contenu ne peut pas être lu, la fenêtre ne s'ouvre pas : l'enregistrer à moitié chargé écraserait l'original. Bouton « Supprimer » à côté (`deleteDraft()`). **Modification et suppression essayées seulement devant un faux EcoleDirecte** (2026-12-14) : à confirmer sur le vrai que le brouillon est remplacé et non dupliqué.
 
 ### Envoi de message — code 550
 `getMsgPayload()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  

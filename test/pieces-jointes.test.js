@@ -1,6 +1,6 @@
-// Messages : pieces jointes (televersement.awp, puis envoi ou brouillon) et modification d'un brouillon.
+// Messages : pieces jointes (televersement.awp, puis envoi ou brouillon) modification et suppression d'un brouillon.
 //
-// Le VRAI code de composition (app.js, de « Nouveau message » a « Restauration de session », et editDraft) tourne
+// Le VRAI code de composition (app.js, de « Nouveau message » a « Restauration de session », et d'editDraft a deleteDraft) tourne
 // dans un contexte `vm` avec un faux document minimal. Il parle au VRAI proxy.js, lance a part sur un
 // port libre (jamais 3131), lui-meme devant un faux EcoleDirecte local : aucun appel a Internet.
 const { test, before, after, beforeEach } = require('node:test');
@@ -27,6 +27,7 @@ let dir, upstream, proxy, base;
 let calls = [];
 let failUpload = null; // (numero du televersement) => reponse d'erreur, ou null
 let storedDraft = null; // reponse a la lecture d'un brouillon
+let messageReply = null; // reponse a l'envoi, l'archivage ou la suppression
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'med-pj-'));
@@ -42,6 +43,7 @@ before(async () => {
         reply = failUpload?.(n) || { code: 200, data: { unc: `\\\\tmp\\fichier${n}`, libelle: `serveur-${n}.bin` } };
       }
       if (req.url.includes('/messages/')) reply = storedDraft;
+      if (req.url.includes('/messages.awp') && messageReply) reply = messageReply;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(reply));
     });
@@ -64,7 +66,7 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-beforeEach(() => { calls = []; failUpload = null; storedDraft = null; });
+beforeEach(() => { calls = []; failUpload = null; storedDraft = null; messageReply = null; });
 
 const uploads = () => calls.filter(c => c.url.startsWith('/v3/televersement.awp'));
 const posts = () => calls.filter(c => c.url.includes('/messages.awp'));
@@ -80,7 +82,7 @@ function compose({ typeCompte = 'E', files = [], recipients = [{ id: 7, nom: 'M.
     'new-msg-status': status, 'new-msg-files-list': el(), 'msg-annee': el(),
     'new-msg-to-chips': el(), 'new-msg-to-hint': el(), 'new-msg-subject': { ...el(), value: 'Sujet é' }, 'new-msg-body': { ...el(), innerHTML: '<b>Corps é</b>' },
   };
-  const ui = { form, status, overlay, elements, timers: [], reloaded: 0, deleted: [], alerts: [], opened: [] };
+  const ui = { form, status, overlay, elements, timers: [], reloaded: 0, deleted: [], alerts: [], opened: [], confirms: [] };
   const created = () => ({ ...el(), classList: { add() {} }, appendChild() {} });
   ui.context = vm.createContext({
     document: { createElement: created, body: { classList: { contains: () => false }, appendChild() {} }, querySelector: () => null, getElementById: id => id === 'new-msg-overlay' ? (overlay.isConnected ? overlay : null) : elements[id] || null },
@@ -88,12 +90,12 @@ function compose({ typeCompte = 'E', files = [], recipients = [{ id: 7, nom: 'M.
     getProxy: () => base, API_VERSION: '9.9.9', token: 'jeton-test', twoFaToken,
     accountData: { accounts: [{ id: 123, typeCompte }] }, _childEleveView: null, getEleveId: () => 123,
     edCache: { delete: async key => { ui.deleted.push(key); } }, cachedMessages: {}, selectedMessageId: null, msgData: null,
-    alert: m => ui.alerts.push(m), openMessageDialog: id => ui.opened.push(id), b64d: s => Buffer.from(s, 'base64').toString(),
+    window: { confirm: m => { ui.confirms.push(m); return ui.accept; } }, alert: m => ui.alerts.push(m), openMessageDialog: id => ui.opened.push(id), b64d: s => Buffer.from(s, 'base64').toString(),
     getFileIcon: () => '', loadMessages: async () => { ui.reloaded++; ui.deletedBeforeReload = [...ui.deleted]; }, setTimeout: fn => ui.timers.push(fn), files, recipients,
   });
   const start = APP.indexOf('// ── Nouveau message ──'), end = APP.indexOf('// Restauration de session');
   assert.ok(start > 0 && end > start, 'reperes de app.js introuvables');
-  const draftStart = APP.indexOf('async function editDraft('), draftEnd = APP.indexOf('async function _doArchiveAction(');
+  const draftStart = APP.indexOf('async function editDraft('), draftEnd = APP.indexOf('function getFileIcon(');
   assert.ok(draftStart > 0 && draftEnd > draftStart, 'reperes du brouillon introuvables');
   vm.runInContext(APP.slice(start, end) + APP.slice(draftStart, draftEnd), ui.context);
   vm.runInContext(`newMsgRecipients = recipients; addMsgAttachments(files); ${set}`, ui.context);
@@ -305,4 +307,48 @@ test('nouveau message apres un brouillon : rien n\'en reste', async () => {
   const { message } = sent();
   assert.ok(!('id' in message));
   assert.deepEqual([message.files, message.transfertFiles], [[], []]);
+});
+
+async function removeDraft({ typeCompte = '1', accept = true } = {}) {
+  const ui = compose({ typeCompte });
+  ui.accept = accept;
+  Object.assign(ui.context, { selectedMessageId: 38, btn: { disabled: false }, cachedMessages: { 38: { subject: 'Sortie é' } } });
+  await ui.run('deleteDraft(38, btn)');
+  return ui;
+}
+
+for (const [typeCompte, dossier] of [['1', 'familles'], ['E', 'eleves']]) {
+  test(`brouillon supprime (compte ${dossier}) : apres confirmation, liste relue et detail ferme`, async () => {
+    const ui = await removeDraft({ typeCompte });
+    assert.match(ui.confirms[0], /Sortie é/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `/v3/${dossier}/123/messages.awp?verbe=delete&v=9.9.9`);
+    assert.deepEqual(sent(), { action: 'supprimer', ids: [38], anneeMessages: '', idDossier: -5 });
+    assert.deepEqual(ui.deletedBeforeReload, ['messages:123:']);
+    assert.equal(ui.run('selectedMessageId'), null);
+    assert.deepEqual(ui.alerts, []);
+  });
+}
+
+test('suppression du brouillon refusee a la confirmation : rien ne part', async () => {
+  const ui = await removeDraft({ accept: false });
+  assert.equal(ui.confirms.length, 1);
+  assert.equal(calls.length, 0);
+  assert.equal(ui.run('selectedMessageId'), 38);
+});
+
+test('suppression en echec : erreur affichee, brouillon toujours ouvert', async () => {
+  messageReply = { code: 500, message: 'Panne' };
+  const ui = await removeDraft();
+  assert.match(ui.alerts[0], /Panne/);
+  assert.deepEqual([ui.run('selectedMessageId'), ui.run('btn.disabled'), ui.reloaded], [38, false, 0]);
+});
+
+test('archivage : requete inchangee', async () => {
+  const ui = compose({ typeCompte: '1' });
+  await ui.run('archiveMessage(5)');
+  await ui.run('unarchiveMessage(6)');
+  const archived = posts().map(c => [c.url, JSON.parse(new URLSearchParams(c.body.toString()).get('data'))]);
+  const url = '/v3/familles/123/messages.awp?verbe=put&v=9.9.9';
+  assert.deepEqual(archived, [[url, { action: 'archiver', ids: [5], anneeMessages: '' }], [url, { action: 'desarchiver', ids: [6], anneeMessages: '' }]]);
 });
