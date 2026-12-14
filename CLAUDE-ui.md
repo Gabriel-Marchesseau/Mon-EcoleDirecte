@@ -116,9 +116,13 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Tab `absences` → URL `/vie-scolaire`
 
 ## Composition message — dialog
-- `openNewMessageDialog({initialRecipient, mode, subject, quotedHtml, forwardId, forwardFiles})`
-- Modes : `null` (nouveau) | `'reply'` (répondre) | `'forward'` (transférer)
-- `getMsgPayload(isDraft)` pour comptes élève ; `getMsgPayloadParent(isDraft)` pour comptes parent (structure `groupesDestinataires`)
+- `openNewMessageDialog({initialRecipient, recipients, mode, subject, quotedHtml, bodyHtml, forwardId, forwardFiles, draft})`
+- Modes : `null` (nouveau) | `'reply'` (répondre) | `'forward'` (transférer) | `'draft'` (modifier un brouillon, ouvert par `editDraft()`)
+- Détail d'un brouillon : boutons « Modifier » et « Supprimer » (`deleteDraft()`, confirmation `window.confirm()` comme pour un mémo) à la place de Répondre / Transférer
+- `forwardFiles` (message transféré ou brouillon) : affichés avec les fichiers ajoutés, chacun avec sa croix pour le retirer
+- `submitNewMessage()` (envoi et brouillon) : téléverse les pièces jointes, puis poste `getMsgPayload(isDraft, uploadedFiles)`, même format pour les comptes élève et parent (cf. CLAUDE-api.md)
+- Pendant l'envoi, `setMsgFormLocked()` fige tout sauf le premier enfant du dialog (en-tête, bouton ×) et le dernier (`#new-msg-status`) : garder cet ordre
+- `addMsgAttachments()` refuse un fichier de plus de 100 Mo (`MSG_MAX_FILE_MB`)
 
 ## Sélecteur compte enfant (compte parent)
 - `#child-account-bar` avec `#child-account-selector` — visible uniquement sur compte parent

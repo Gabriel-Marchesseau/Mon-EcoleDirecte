@@ -32,6 +32,7 @@ run.ps1                     # Script de lancement PowerShell (cf. section « run
 register-protocol.ps1       # Inscrit (ou retire, -Remove) le protocole mon-ecoledirecte-start:// dans HKCU (bouton « Démarrer le serveur » de la page d'attente, Windows)
 test/run-ps1.test.js        # Tests de run.ps1 — `npm test` (node --test)
 test/register-protocol.test.js  # Vrai script sur une clé HKCU temporaire
+test/pieces-jointes.test.js # Pièces jointes des messages : vrai code d'app.js (vm) → vrai proxy.js → faux EcoleDirecte local
 test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 test/proxy.test.js          # Vrai proxy.js face à un faux EcoleDirecte : proxy local et serveur commun
 test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec proxy.js
@@ -138,8 +139,19 @@ Quand un cours `isAnnule: true` se chevauche avec un cours non-annulé le même 
 ### Événements exceptionnels sans texte (typeCours === 'EVENEMENT')
 Certains événements EcoleDirecte ont `text: " "` vide. Dans ce cas, `renderEdtGrid()` affiche `typeCours` comme libellé principal et la première ligne de `classe` comme sous-détail. Le dialog reçoit `classe` et l'affiche dans une ligne dédiée (🏫).
 
-### Envoi de message — payload compte parent (code 550)
-`getMsgPayloadParent()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  
+### Envoi de message — pièces jointes affichées mais jamais envoyées
+`newMsgAttachments` était rempli et affiché, mais lu par aucun envoi : les fichiers ajoutés ne partaient jamais (envoi, brouillon, Répondre, Transférer), sans avertissement.  
+Fix (2026-12-14) : `submitNewMessage()`, commune à l'envoi et au brouillon, téléverse chaque fichier (`uploadMsgAttachment()`, protocole dans CLAUDE-api.md), **puis** poste le message. Au premier échec rien n'est posté, l'erreur s'affiche et la saisie reste. Le formulaire est figé (`inert`) pendant l'envoi ; fermer la fenêtre pendant le téléversement annule l'envoi.  
+Côté `proxy.js`, le corps d'une requête `multipart/form-data` reste un `Buffer` et garde son `Content-Type` : ne pas revenir à `body += chunk`, qui abîme tout fichier binaire.  
+**Deux erreurs corrigées au passage**, d'après le code public de l'appli officielle : le compte élève envoyait `{subject, body, to, isDraft}`, un format inconnu de l'appli officielle (elle utilise `{message, anneeMessages}` pour tous les comptes) ; le compte parent envoyait `2` pour un enseignant, `3` pour un personnel et `1` en réponse, alors que **`1` et `2` désignent des parents d'élèves**. Codes corrects dans `MSG_RECIPIENT_TYPES` ; un destinataire sans type connu bloque l'envoi, jamais de valeur par défaut.  
+Vérifié sur le vrai EcoleDirecte par Martial le 2026-12-14 (compte parent) : brouillon avec pièces jointes, retrouvé sur ecoledirecte.com. Envoi d'un brouillon essayé le même jour. **Pas encore essayé** : compte élève.
+
+### Messages — brouillon invisible après enregistrement, et impossible à modifier
+Après un envoi ou un enregistrement, `loadMessages()` relisait la liste dans le cache encore frais (30 min) : le message n'apparaissait qu'après un rechargement. Fix : `submitNewMessage()` supprime d'abord l'entrée `messages:…` (et `msg-content:…` du brouillon modifié).  
+Un brouillon ne proposait que Répondre / Transférer ; il a maintenant un bouton « Modifier » (`editDraft()`, protocole dans CLAUDE-api.md). Si son contenu ne peut pas être lu, la fenêtre ne s'ouvre pas : l'enregistrer à moitié chargé écraserait l'original. Bouton « Supprimer » à côté (`deleteDraft()`). Modification, suppression et envoi d'un brouillon vérifiés par Martial sur le vrai EcoleDirecte le 2026-12-14 (compte parent) ; compte élève pas encore essayé.
+
+### Envoi de message — code 550
+`getMsgPayload()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  
 `transfertFiles: []` et `files: []` doivent toujours être présents dans le payload (même sans transfert).
 
 ### Envoi de message — désactivé en vue enfant
@@ -193,6 +205,9 @@ Fix : un wrapper de `window.fetch` (`app.js`, près de `silentReauth`) intercept
 ### Badges d'onglets visibles seulement après la visite de l'onglet
 Le badge (nombre de nouveaux messages, nouvelles notes…) n'était calculé que par le chargeur de l'onglet, donc à sa visite. Fix : `checkTabUpdates()` vérifie en arrière-plan, dès l'ouverture ou le rechargement, les onglets non affichés ; badges mémorisés dans `localStorage` jusqu'à la visite ; badge Messages = reçus non lus. Le badge Devoirs était en plus effacé par `updateDevoirsTabCount()` (réécriture du `innerHTML`). Détails : CLAUDE-ui.md, « Badges d'onglets ». **Non vérifié dans un vrai navigateur** au moment du correctif (2026-12-06).
 
+### Mémos effacés à la déconnexion
+`logout()` appelait `edCache.clear()`, qui vidait aussi les mémos, stockés seulement dans le navigateur. `clear()` garde désormais les clés `memos:*`, et `resetMemos()` retire de la mémoire et de l'écran ceux du compte quitté. Ne jamais vider le magasin IndexedDB en entier.
+
 ### Messages — texte noir en mode sombre
 Certains messages portent `color:#000 !important` inline, que la feuille de style ne peut pas surcharger. `renderMessageContent()` retire `color`/`background` des styles inline après `innerHTML` ; la règle CSS de `#msg-dialog-content` vise `*` (pas seulement div/p/span).
 
@@ -227,6 +242,7 @@ But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELC
 - **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Rien n'est enregistré côté serveur : session et mémos restent dans le navigateur.
 - **Une session EcoleDirecte par navigateur** (`sessionFor()`, cookies + GTK) : elle était globale, une connexion aurait remplacé les cookies et le GTK des autres. Cookie `__Host-med_sid` posé avec la page HTML (ses premières requêtes simultanées partagent ainsi la même session), jamais transmis à EcoleDirecte. En mémoire : 12 h d'inactivité, 200 au plus ; après un redémarrage, `ensureSession()` refait le GTK au premier appel.
 - **`POST /shutdown`** : seulement depuis la machine elle-même (`isLocalRequest()`, adresse de la connexion, jamais un en-tête). **Pas de proxy inverse sur la même machine sans revoir ce point.**
+- **Pièces jointes envoyées** (corrections de `main` reprises le 2026-12-14) : le fichier entier passe en mémoire. Mesuré sur la VM avec un faux EcoleDirecte : pic de 228 Mo pour un fichier de 100 Mo, 436 Mo pour deux en même temps, d'où `MemoryMax=500M` (au-delà, le service est relancé et l'envoi échoue). Délai sans réponse porté à 5 min pour ces envois (`UPLOAD_TIMEOUT_MS`), 30 s pour le reste.
 - **`/cas-redirect`** : en serveur commun, n'envoie le jeton qu'à `https://*.ecoledirecte.com`. Domaine refusé : noté dans le journal (`[CAS] Refusé`), l'interface ouvre alors l'adresse telle quelle. Vérifié avec un vrai manuel (histoire-géographie de Gabriel, 2026-12-14) : le lien passe par `api.ecoledirecte.com/v3/cas/goToService.awp`, donc autorisé ; les autres manuels n'ont pas été essayés.
 - **Interface** : le proxy remplace `__SHARED__` par `1` ou rien (`<body data-shared>` de `ecoledirecte.html` et `installation.html`, `sw.js`). Classe `.shutdown-btn` masquée ; page d'attente « Wi-Fi ou VPN » au bout de 10 s si le serveur ne répond pas du tout ; manifest à l'adresse utilisée (`sharedManifest()`).
 - **Port 3131 dans l'adresse** (`https://ecole.<nom>.duckdns.org:3131`) : le 443 est pris par Mon MELCloud, le partager demanderait un aiguillage, donc de modifier MELCloud pendant son essai. Le préfixe `ecole.` suffit à séparer les deux PWA.
@@ -277,7 +293,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (`run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… »).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… »).
 
 ---
 

@@ -56,6 +56,8 @@ const API_VERSION = '4.101.3';
 const LISTEN_HOST = SHARED ? '0.0.0.0' : '127.0.0.1';
 // Sans donnée reçue pendant ce délai, un appel est abandonné (sinon l'écran attendrait sans fin).
 const UPSTREAM_TIMEOUT_MS = 30000;
+// Pièce jointe envoyée (jusqu'à 100 Mo) : EcoleDirecte peut mettre longtemps à répondre une fois le fichier reçu.
+const UPLOAD_TIMEOUT_MS   = 300000;
 const USER_AGENT  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
 
 // Les mots de passe EcoleDirecte passent par le proxy : jamais en clair sur le réseau.
@@ -134,7 +136,8 @@ function httpsRequest(options, body) {
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, buffer: Buffer.concat(chunks) }));
       res.on('error', reject);
     });
-    req.setTimeout(UPSTREAM_TIMEOUT_MS, () => req.destroy(new Error(`${options.hostname} ne répond pas (délai dépassé)`)));
+    const timeoutMs = Buffer.isBuffer(body) ? UPLOAD_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS; // Buffer : pièce jointe
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`${options.hostname} ne répond pas (délai dépassé)`)));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
@@ -432,16 +435,21 @@ server.on('request', async (req, res) => {
     return;
   }
 
-  let body = '';
-  req.on('data', chunk => body += chunk);
+  const bodyChunks = [];
+  req.on('data', chunk => bodyChunks.push(chunk));
   req.on('end', async () => {
+    // Pièce jointe (multipart) : octets transmis tels quels, une conversion en texte abîmerait le fichier
+    const isUpload = /^multipart\/form-data/i.test(req.headers['content-type'] || '');
+    const body = isUpload ? Buffer.concat(bodyChunks) : Buffer.concat(bodyChunks).toString('utf8');
+    bodyChunks.length = 0; // pas deux fois 100 Mo en mémoire pendant l'envoi à EcoleDirecte
     const t0 = Date.now();
     const method = req.method;
     const session = sessionFor(req, res);
     if (DEBUG) {
       const methodColor = method === 'GET' ? CYAN(method) : method === 'POST' ? GREEN(method) : YELLOW(method);
       log(BOLD(`[${new Date().toLocaleTimeString()}]`) + ` ${methodColor} ${targetPath}`);
-      if (body) {
+      if (isUpload) log(GRAY(`  → Body: [multipart, ${body.length} octets]`));
+      else if (body) {
         try { log(GRAY('  → Body: ') + decodeURIComponent(body).substring(0, 200)); }
         catch(e) { log(GRAY('  → Body: ') + body.substring(0, 200)); }
       }
@@ -457,6 +465,7 @@ server.on('request', async (req, res) => {
       if (req.headers['2fa-token'])  extraHeaders['2fa-token']  = req.headers['2fa-token'];
       if (req.headers['x-gtk'])      extraHeaders['X-Gtk']      = req.headers['x-gtk'];
       if (req.headers['x-apisver'])  extraHeaders['X-ApisVer']  = req.headers['x-apisver'];
+      if (isUpload)                  extraHeaders['Content-Type'] = req.headers['content-type'];
       // Pour les PJ en GET, récupérer le token depuis le query string si absent du header
       if (targetPath.includes('/pj/')) {
         const qs = new URLSearchParams(parsedUrl.search || '');

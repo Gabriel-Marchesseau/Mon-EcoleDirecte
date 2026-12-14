@@ -23,7 +23,7 @@ https.request = (o, cb) => {
   const req = http.request({ host: '127.0.0.1', port: process.env.TEST_UPSTREAM, path: o.path, method: o.method,
     headers: { ...o.headers, 'x-test-host': o.hostname } }, cb);
   const setTimeout = req.setTimeout.bind(req);
-  req.setTimeout = (ms, fn) => setTimeout(ms / 60, fn);
+  req.setTimeout = (ms, fn) => { req.setHeader('x-test-delai', ms); return setTimeout(ms / 60, fn); };
   return req;
 };
 const listen = net.Server.prototype.listen;
@@ -58,11 +58,17 @@ before(async () => {
   for (const name of ['cert.pem', 'commun-cert.pem']) fs.writeFileSync(path.join(dir, name), cert);
   // Faux EcoleDirecte : un GTK different a chaque GET gtk=1, et note ce qu'il recoit.
   upstream = http.createServer((req, res) => {
-    calls.push({ host: req.headers['x-test-host'], url: req.url, gtk: req.headers['x-gtk'], cookie: req.headers.cookie, token: req.headers['x-token'] });
+    calls.push({ host: req.headers['x-test-host'], url: req.url, gtk: req.headers['x-gtk'], cookie: req.headers.cookie, token: req.headers['x-token'],
+      delai: req.headers['x-test-delai'], type: req.headers['content-type'] });
     if (req.url.includes('muet')) return;
     if (req.url.includes('gtk=1')) res.setHeader('Set-Cookie', [`GTK=gtk${++gtkCount}; path=/`, `sid=s${gtkCount}; path=/`]);
     if (req.url.startsWith('/cas/')) { res.writeHead(302, { Location: 'https://manuel.example/?ticket=SECRET-TICKET' }); return res.end(); }
     res.setHeader('Content-Type', 'application/json');
+    if (req.url.includes('televersement')) {
+      const hash = crypto.createHash('sha256');
+      req.on('data', d => hash.update(d)).on('end', () => res.end(JSON.stringify({ code: 200, sha: hash.digest('hex') })));
+      return;
+    }
     res.end('{"code":200}');
   });
   await new Promise(ok => upstream.listen(0, '127.0.0.1', ok));
@@ -193,6 +199,20 @@ test('serveur commun : refuse de demarrer sans HTTPS', async () => {
   assert.equal(p.code, 1);
   assert.match(p.output, /exige HTTPS/);
   assert.equal((await start({ MED_SHARED: '1', MED_TLS_CERT: 'absent.pem' })).code, 1);
+});
+
+test('serveur commun : piece jointe envoyee octet pour octet, avec la session du navigateur et un delai plus long', async () => {
+  const p = await start(SHARED);
+  const cookie = cookieOf(await call(p, '/'));
+  const body = crypto.randomBytes(300000);
+  const type = 'multipart/form-data; boundary=x';
+  const r = await call(p, '/v3/televersement.awp?verbe=post', { method: 'POST', headers: { cookie, 'content-type': type }, body });
+  assert.equal(JSON.parse(r.text).sha, crypto.createHash('sha256').update(body).digest('hex'));
+  await call(p, '/v3/x', { method: 'POST', headers: { cookie }, body: 'data={}' });
+  const [upload, normal] = calls.filter(c => !c.url.includes('gtk=1'));
+  assert.equal(upload.type, type);
+  assert.ok(upload.gtk && upload.gtk === normal.gtk);
+  assert.deepEqual([upload.delai, normal.delai], ['300000', '30000']);
 });
 
 test('EcoleDirecte muet : erreur 502 au lieu d\'une attente sans fin', { timeout: 10000 }, async () => {

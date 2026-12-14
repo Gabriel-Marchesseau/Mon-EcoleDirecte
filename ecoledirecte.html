@@ -438,13 +438,16 @@ const edCache = {
     } catch { return false; }
   },
 
-  // Vider tout le cache
+  // Vider le cache, SAUF les mémos : ils n'existent que dans ce navigateur, les effacer les perdrait
   async clear() {
     try {
       const db = await openDB();
       return new Promise((resolve) => {
         const tx  = db.transaction(ED_CACHE_STORE, 'readwrite');
-        tx.objectStore(ED_CACHE_STORE).clear();
+        const store = tx.objectStore(ED_CACHE_STORE);
+        store.getAllKeys().onsuccess = e => e.target.result
+          .filter(key => !key.startsWith('memos:'))
+          .forEach(key => store.delete(key));
         tx.oncomplete = () => resolve(true);
         tx.onerror    = () => resolve(false);
       });

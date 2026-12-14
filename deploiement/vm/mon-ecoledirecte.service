@@ -42,7 +42,8 @@ RestrictRealtime=yes
 LockPersonality=yes
 UMask=0077
 # Une fuite de memoire relance le service au lieu d'etouffer la VM et Mon MELCloud.
-MemoryMax=300M
+# Mesure sur la VM : 228 Mo pour une piece jointe de 100 Mo envoyee, 436 Mo pour deux a la fois.
+MemoryMax=500M
 
 [Install]
 WantedBy=multi-user.target

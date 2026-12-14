@@ -37,6 +37,12 @@
 - **Vie de classe** : `POST /v3/Classes/{classeId}/viedelaclasse.awp?verbe=get&v=4.101.3` avec `data={}` → messages/actualités de la classe. `classeId` extrait de `eleve.classe.id` (profil) — stocké dans `_childEleveView.classeId` pour la vue enfant, ou via `getIdClasse()` pour un compte élève direct.
 - **Espaces de travail (messagerie — élève)** : `POST /v3/E/{eleveId}/espacestravail.awp?verbe=get&typeModule=messagerie` → liste des espaces ; pour compte parent : `/v3/1/{accountId}/...` (accountId = `accountData.accounts[0].id`). L'onglet "Espace de travail" est masqué dans le contact picker pour les comptes parent.
 - **Contacts espace de travail (messagerie)** : `POST /v3/messagerie/contacts/espacesTravail.awp?idEspace={id}&verbe=get` → `{ contacts: [{id, civilite, nom, prenom, matiere|fonction|profil, …}] }`. Body : `{eleveId}` pour compte élève, `{}` pour compte parent.
+- **Téléversement d'une pièce jointe de message** : `POST /v3/televersement.awp?verbe=post&v=…`, un fichier par requête, en `multipart/form-data` dans le champ `file`, avec `X-Token` (et `2fa-token`). Réponse `{ code: 200, data: { unc, libelle } }` : `unc` est le chemin du fichier temporaire. 100 Mo au plus par fichier (limite de l'appli officielle). Pas de paramètre `mode` (`mode=CLOUD` + `dest` dépose dans le cloud, pas dans un message)
+- **Envoi d'un message ou d'un brouillon** : `POST /v3/eleves/{id}/messages.awp?verbe=post` (élève) ou `/v3/familles/{id}/…` (parent), même corps pour tous : `{ message: { subject, content (base64), groupesDestinataires: [{ destinataires, selection: { type } }], transfertFiles, files, date, read, from: { role, id, read }, brouillon, forwardId? }, anneeMessages }`. `files` = fichiers téléversés `{ id: "0", libelle, displayText, unc }` **suivis** des fichiers du message transféré (aussi dans `transfertFiles`). Un groupe par type de destinataire
+- **Modification d'un brouillon** : lire `POST …/messages/{id}.awp?verbe=get&mode=expediteur` (`data` = le message : `content`, `to[]` avec `role` et `to_cc_cci`, `files`, `responseId`, `forwardId`), puis poster comme un message neuf avec en plus `id` et `draftId` = id du brouillon, et `responseId` / `forwardId` s'il y en a. Fichiers gardés : dans `files` **et** `transfertFiles` ; un fichier retiré n'y est plus. Destinataires repris : `alreadySave: true` et leur `to_cc_cci` d'origine (ne jamais passer un Cci en `to`)
+- **Suppression d'un brouillon** : `POST messages.awp?verbe=delete` avec `data={action:'supprimer', ids:[msgId], anneeMessages, idDossier:-5}` (`-5` = brouillons ; `-1` reçus, `-2` envoyés, `-3` archivés)
+- **Types de destinataire** (`type` / `role`) : `P` enseignant, `A` personnel, `E` élève, `T` entreprise, `W` espace de travail, `1` et `2` **parents d'élèves** (responsable, conjoint). En réponse, le type est le `role` de l'expéditeur
+- Source de ces trois points : code public de l'appli officielle (modules JS d'ecoledirecte.com, lus le 2026-12-14), recoupé avec `EduWireApps/ecoledirecte-api-docs` et `ClementWalter/ecoledirecte-cli` sur GitHub
 - **Archiver/Désarchiver un message** : `POST messages.awp?verbe=put` avec `data={action:'archiver'|'desarchiver', ids:[msgId], anneeMessages}` — même URL élève/parent que pour la lecture. Invalide le cache et recharge la liste.
 
 ---
@@ -44,6 +50,7 @@
 ## Proxy (`proxy.js`)
 
 - Détecte les réponses binaires via `content-type` ou path (`telechargement`, `/pj/`, `/wopi/`)
+- Corps `multipart/form-data` (téléversement) : octets transmis tels quels avec le `Content-Type` reçu ; toute autre requête part en `application/x-www-form-urlencoded`
 - Renvoie le GTK au client via header `X-Gtk-Value` après `initSession()`
 - Fichiers statiques servis directement, `__VERSION__` remplacé par timestamp (cache-busting) et `__APP_VERSION__` par `PROJECT_VERSION` (numéro de version du projet lu dans `package.json` — cf. CLAUDE.md section « Numéro de version »)
 - Endpoint `POST /shutdown` pour arrêter le serveur depuis l'UI — accepté seulement depuis la machine elle-même (403 sinon)
