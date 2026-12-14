@@ -141,7 +141,11 @@ Certains événements EcoleDirecte ont `text: " "` vide. Dans ce cas, `renderEdt
 Fix (2026-12-14) : `submitNewMessage()`, commune à l'envoi et au brouillon, téléverse chaque fichier (`uploadMsgAttachment()`, protocole dans CLAUDE-api.md), **puis** poste le message. Au premier échec rien n'est posté, l'erreur s'affiche et la saisie reste. Le formulaire est figé (`inert`) pendant l'envoi ; fermer la fenêtre pendant le téléversement annule l'envoi.  
 Côté `proxy.js`, le corps d'une requête `multipart/form-data` reste un `Buffer` et garde son `Content-Type` : ne pas revenir à `body += chunk`, qui abîme tout fichier binaire.  
 **Deux erreurs corrigées au passage**, d'après le code public de l'appli officielle : le compte élève envoyait `{subject, body, to, isDraft}`, un format inconnu de l'appli officielle (elle utilise `{message, anneeMessages}` pour tous les comptes) ; le compte parent envoyait `2` pour un enseignant, `3` pour un personnel et `1` en réponse, alors que **`1` et `2` désignent des parents d'élèves**. Codes corrects dans `MSG_RECIPIENT_TYPES` ; un destinataire sans type connu bloque l'envoi, jamais de valeur par défaut.  
-**Pas encore essayé avec un vrai message** (2026-12-14) : seulement devant un faux EcoleDirecte local (`test/pieces-jointes.test.js`, 13 mutations détectées, et la vraie fenêtre dans un navigateur).
+Vérifié sur le vrai EcoleDirecte par Martial le 2026-12-14 (compte parent) : brouillon avec pièces jointes, retrouvé sur ecoledirecte.com. **Pas encore essayé** : envoi réel à quelqu'un, compte élève.
+
+### Messages — brouillon invisible après enregistrement, et impossible à modifier
+Après un envoi ou un enregistrement, `loadMessages()` relisait la liste dans le cache encore frais (30 min) : le message n'apparaissait qu'après un rechargement. Fix : `submitNewMessage()` supprime d'abord l'entrée `messages:…` (et `msg-content:…` du brouillon modifié).  
+Un brouillon ne proposait que Répondre / Transférer ; il a maintenant un bouton « Modifier » (`editDraft()`, protocole dans CLAUDE-api.md). Si son contenu ne peut pas être lu, la fenêtre ne s'ouvre pas : l'enregistrer à moitié chargé écraserait l'original. **Modification essayée seulement devant un faux EcoleDirecte** (2026-12-14) : à confirmer sur le vrai que le brouillon est remplacé et non dupliqué.
 
 ### Envoi de message — code 550
 `getMsgPayload()` ne doit pas inclure `idDossier`, `idClasseur`, `mtype` → EcoleDirecte retourne code 550.  

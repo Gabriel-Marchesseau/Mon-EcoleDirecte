@@ -6002,7 +6002,11 @@ async function openMessageDialog(msgId) {
       ${from ? `<div style="font-size:14px;color:var(--text3);margin-bottom:2px">De : ${from}</div>` : ''}
       ${to   ? `<div style="font-size:14px;color:var(--text3);margin-bottom:2px">À : ${to}</div>`   : ''}
       <div style="font-size:14px;color:var(--text4);margin-bottom:8px">${cached?.date || ''}</div>
-      ${!_childEleveView ? `<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+      ${!_childEleveView && msgActiveTab === 'draft' ? `<div style="display:flex;gap:8px;margin-bottom:10px">
+        <button onclick="editDraft(${msgId}, this)" style="display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;font-weight:500;cursor:pointer">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Modifier
+        </button>
+      </div>` : !_childEleveView ? `<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
         <button onclick="replyMessage(${msgId})" style="display:flex;align-items:center;gap:5px;padding:5px 12px;border-radius:7px;border:1px solid var(--border);background:var(--bg2);color:var(--text);font-size:13px;font-weight:500;cursor:pointer">
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 4l4-3v2h2c3 0 5 2 5 5 0-2-2-3-5-3H6v2L2 4z" fill="currentColor"/></svg>Répondre
         </button>
@@ -6115,6 +6119,45 @@ function forwardMessage(msgId) {
   openNewMessageDialog({ mode: 'forward', subject, quotedHtml, forwardId: msgId, forwardFiles: cached.files || [] });
 }
 
+// Recharge le brouillon complet (la liste n'a pas son contenu) et l'ouvre dans la fenêtre de composition.
+// S'il ne peut pas être lu, rien ne s'ouvre : l'enregistrer à moitié chargé écraserait l'original.
+async function editDraft(msgId, btn) {
+  btn.disabled = true;
+  try {
+    const { eleveId, isParent } = getMsgAccount();
+    const annee = document.getElementById('msg-annee')?.value || '';
+    const resp = await fetch(`${getProxy()}/v3/${isParent ? 'familles' : 'eleves'}/${eleveId}/messages/${msgId}.awp?verbe=get&mode=expediteur&v=${API_VERSION}`, {
+      method: 'POST',
+      headers: { ...getMsgHeaders(), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `data=${encodeURIComponent(JSON.stringify({ anneeMessages: annee }))}`
+    });
+    const { code, message, data } = await resp.json();
+    if (code !== 200 || typeof data?.content !== 'string') throw new Error(message || (code === 200 ? 'contenu absent' : `Code ${code}`));
+    const draft = { to: [], files: [], ...cachedMessages[msgId], ...data };
+    if (selectedMessageId !== msgId) return; // un autre message a été ouvert entre-temps
+    openNewMessageDialog({
+      mode: 'draft', subject: draft.subject || '', bodyHtml: b64d(draft.content), forwardId: draft.forwardId, forwardFiles: draft.files,
+      draft: { id: msgId, responseId: draft.responseId },
+      recipients: draft.to.map(t => {
+        const copie = { cc: ' (Cc)', cci: ' (Cci)' }[t.to_cc_cci] || '';
+        return { id: t.id, nom: ([t.civilite, t.prenom, t.nom].filter(Boolean).join(' ').trim() || String(t.id)) + copie, type: 'draft', _raw: { ...t, type: t.role, alreadySave: true } };
+      }),
+    });
+  } catch(e) { alert(`Erreur lors de l'ouverture du brouillon : ${e.message}`); }
+  finally { btn.disabled = false; }
+}
+
+function closeMessagePanel() {
+  selectedMessageId = null;
+  document.querySelector('.msg-split')?.classList.remove('show-detail');
+  const panel = document.getElementById('message-detail-panel');
+  if (panel) {
+    panel.style.alignItems = 'center';
+    panel.style.justifyContent = 'center';
+    panel.innerHTML = '<span style="color:var(--text4);font-size:13px;text-align:center">Sélectionne un message<br>pour voir le contenu ici</span>';
+  }
+}
+
 async function _doArchiveAction(msgId, action) {
   const eleveId = getEleveId();
   const annee = document.getElementById('msg-annee')?.value || '';
@@ -6130,14 +6173,7 @@ async function _doArchiveAction(msgId, action) {
   });
   const data = await resp.json();
   if (data.code !== 200) throw new Error(data.message || `Erreur ${data.code}`);
-  selectedMessageId = null;
-  document.querySelector('.msg-split')?.classList.remove('show-detail');
-  const panel = document.getElementById('message-detail-panel');
-  if (panel) {
-    panel.style.alignItems = 'center';
-    panel.style.justifyContent = 'center';
-    panel.innerHTML = '<span style="color:var(--text4);font-size:13px;text-align:center">Sélectionne un message<br>pour voir le contenu ici</span>';
-  }
+  closeMessagePanel();
   await edCache.delete(`messages:${eleveId}:${annee}`);
   await loadMessages();
 }
@@ -7210,9 +7246,10 @@ function resetSecuritySettings() {
 
 let newMsgRecipients = []; // { id, nom, type, _raw? }
 let newMsgAttachments = []; // File[]
-let _newMsgMode = null;        // null | 'reply' | 'forward'
+let _newMsgMode = null;        // null | 'reply' | 'forward' | 'draft'
 let _newMsgForwardId = null;   // msgId pour le transfert
-let _newMsgForwardFiles = [];  // fichiers à transférer
+let _newMsgForwardFiles = [];  // fichiers déjà chez EcoleDirecte : message transféré ou brouillon
+let _newMsgDraft = null;       // { id, responseId? } du brouillon modifié
 let contactsCache = { teachers: null, staff: null, tutors: null };
 function resetContactsCache() { contactsCache = { teachers: null, staff: null, tutors: null }; }
 
@@ -7230,15 +7267,16 @@ function openMsgToContact(id, nomEnc, type) {
   openNewMessageDialog({ initialRecipient: { id, nom: decodeURIComponent(nomEnc), type } });
 }
 
-function openNewMessageDialog({ initialRecipient = null, mode = null, subject = '', quotedHtml = '', forwardId = null, forwardFiles = [] } = {}) {
+function openNewMessageDialog({ initialRecipient = null, recipients = initialRecipient ? [initialRecipient] : [], mode = null, subject = '', quotedHtml = '', bodyHtml = '', forwardId = null, forwardFiles = [], draft = null } = {}) {
   if (_childEleveView) return;
-  newMsgRecipients = initialRecipient ? [initialRecipient] : [];
+  newMsgRecipients = [...recipients];
   newMsgAttachments = [];
   _newMsgMode = mode;
   _newMsgForwardId = forwardId;
-  _newMsgForwardFiles = forwardFiles;
+  _newMsgForwardFiles = [...forwardFiles];
+  _newMsgDraft = draft;
   const dark = document.body.classList.contains('dark');
-  const dlgTitle = mode === 'reply' ? 'Répondre' : mode === 'forward' ? 'Transférer' : 'Nouveau message';
+  const dlgTitle = mode === 'reply' ? 'Répondre' : mode === 'forward' ? 'Transférer' : mode === 'draft' ? 'Modifier le brouillon' : 'Nouveau message';
   const sendLabel = mode === 'reply' ? 'Répondre' : mode === 'forward' ? 'Transférer' : 'Envoyer';
   const overlay = document.createElement('div');
   overlay.id = 'new-msg-overlay';
@@ -7315,12 +7353,14 @@ function openNewMessageDialog({ initialRecipient = null, mode = null, subject = 
 
   overlay.appendChild(dlg);
   document.body.appendChild(overlay);
-  if (initialRecipient) renderNewMsgChips();
+  renderNewMsgChips();
+  renderAttachmentList();
 
   if (subject) {
     const subjEl = document.getElementById('new-msg-subject');
     if (subjEl) subjEl.value = subject;
   }
+  if (bodyHtml) document.getElementById('new-msg-body').innerHTML = bodyHtml;
   if (quotedHtml) {
     const bodyEl = document.getElementById('new-msg-body');
     if (bodyEl) {
@@ -7375,16 +7415,22 @@ function handleMsgFileInput(input) {
 function renderAttachmentList() {
   const list = document.getElementById('new-msg-files-list');
   if (!list) return;
-  list.innerHTML = newMsgAttachments.map((f, i) =>
+  const chip = (name, onRemove) =>
     `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg3);padding:3px 8px;border-radius:10px;font-size:12px">
-      ${getFileIcon(f.name)} ${f.name}
-      <span onclick="removeAttachment(${i})" style="cursor:pointer;color:var(--text3);font-size:14px;line-height:1">×</span>
-    </span>`
-  ).join('');
+      ${getFileIcon(name)} ${name}
+      <span onclick="event.stopPropagation();${onRemove}" title="Retirer" style="cursor:pointer;color:var(--text3);font-size:14px;line-height:1">×</span>
+    </span>`;
+  list.innerHTML = _newMsgForwardFiles.map((f, i) => chip(f.libelle, `removeForwardFile(${i})`)).join('')
+    + newMsgAttachments.map((f, i) => chip(f.name, `removeAttachment(${i})`)).join('');
 }
 
 function removeAttachment(i) {
   newMsgAttachments.splice(i, 1);
+  renderAttachmentList();
+}
+
+function removeForwardFile(i) {
+  _newMsgForwardFiles.splice(i, 1);
   renderAttachmentList();
 }
 
@@ -7689,12 +7735,17 @@ function getMsgPayload(isDraft, uploadedFiles = []) {
   const msg = {
     subject, content,
     groupesDestinataires: [...groupes].map(([type, destinataires]) => ({ destinataires, selection: { type } })),
-    transfertFiles: _newMsgForwardFiles || [],
-    files: [...uploadedFiles, ...(_newMsgForwardFiles || [])],
+    transfertFiles: _newMsgForwardFiles,
+    files: [...uploadedFiles, ..._newMsgForwardFiles],
     date, read: true,
     from: { role: isParent ? '1' : 'E', id: eleveId, read: true }, brouillon: isDraft
   };
   if (_newMsgForwardId) msg.forwardId = _newMsgForwardId;
+  // Avec son id, le brouillon est remplacé (ou envoyé) ; sans lui, EcoleDirecte créerait un second message
+  if (_newMsgDraft) {
+    msg.id = msg.draftId = _newMsgDraft.id;
+    if (_newMsgDraft.responseId) msg.responseId = _newMsgDraft.responseId;
+  }
   return { message: msg, anneeMessages: annee };
 }
 
@@ -7714,7 +7765,9 @@ function buildMsgRecipient(r, type) {
     responsable: raw.responsable || { id: 0, typeResp: '', versQui: '', contacts: [] },
     fonction: raw.fonction || { id: 0, libelle: '' },
     isPP: raw.isPP || false, isSelected: true,
-    uniqID: raw.uniqID || `${r.id}_${type}_0_0`, idRegime: raw.idRegime || 0, to_cc_cci: 'to'
+    uniqID: raw.uniqID || `${r.id}_${type}_0_0`, idRegime: raw.idRegime || 0,
+    // Destinataire d'un brouillon : garder sa copie (Cc) ou sa copie cachée (Cci)
+    ...(raw.alreadySave ? { alreadySave: true, to_cc_cci: raw.to_cc_cci || 'to' } : { to_cc_cci: 'to' })
   };
 }
 
@@ -7765,6 +7818,8 @@ async function submitNewMessage(isDraft, pendingLabel, successLabel) {
   try {
     const { eleveId, isParent } = getMsgAccount();
     const endpoint = `${getProxy()}/v3/${isParent ? 'familles' : 'eleves'}/${eleveId}/messages.awp?verbe=post&v=${API_VERSION}`;
+    const annee = document.getElementById('msg-annee')?.value || '';
+    const draftId = _newMsgDraft?.id;
     getMsgPayload(isDraft); // destinataire invalide : échouer avant de téléverser quoi que ce soit
     const uploadedFiles = [];
     for (const [i, file] of newMsgAttachments.entries()) {
@@ -7781,7 +7836,17 @@ async function submitNewMessage(isDraft, pendingLabel, successLabel) {
     const data = await resp.json();
     if (data.code !== 200) throw new Error(data.message || data.error || `Code ${data.code}`);
     if (overlay.isConnected) setMsgStatus(successLabel, '#15803d');
-    setTimeout(() => { overlay.remove(); loadMessages(); }, 1200);
+    // Sans ça, la liste serait relue dans le cache (30 min) et le message n'y serait pas
+    await edCache.delete(`messages:${eleveId}:${annee}`);
+    if (draftId) await edCache.delete(`msg-content:${eleveId}:${draftId}`);
+    setTimeout(async () => {
+      overlay.remove();
+      await loadMessages();
+      if (!draftId || selectedMessageId !== draftId) return;
+      // Le détail affiche encore l'ancienne version du brouillon
+      if (msgData?.messages?.draft?.some(m => m.id === draftId)) openMessageDialog(draftId);
+      else closeMessagePanel();
+    }, 1200);
   } catch(e) {
     if (!overlay.isConnected) return;
     setMsgFormLocked(overlay, false);

@@ -1,6 +1,6 @@
-// Pieces jointes des messages : televersement (televersement.awp), puis envoi ou brouillon.
+// Messages : pieces jointes (televersement.awp, puis envoi ou brouillon) et modification d'un brouillon.
 //
-// Le VRAI code de composition (app.js, de « Nouveau message » a « Restauration de session ») tourne
+// Le VRAI code de composition (app.js, de « Nouveau message » a « Restauration de session », et editDraft) tourne
 // dans un contexte `vm` avec un faux document minimal. Il parle au VRAI proxy.js, lance a part sur un
 // port libre (jamais 3131), lui-meme devant un faux EcoleDirecte local : aucun appel a Internet.
 const { test, before, after, beforeEach } = require('node:test');
@@ -26,6 +26,7 @@ net.Server.prototype.listen = function (port, host, cb) {
 let dir, upstream, proxy, base;
 let calls = [];
 let failUpload = null; // (numero du televersement) => reponse d'erreur, ou null
+let storedDraft = null; // reponse a la lecture d'un brouillon
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'med-pj-'));
@@ -40,6 +41,7 @@ before(async () => {
         const n = uploads().length;
         reply = failUpload?.(n) || { code: 200, data: { unc: `\\\\tmp\\fichier${n}`, libelle: `serveur-${n}.bin` } };
       }
+      if (req.url.includes('/messages/')) reply = storedDraft;
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(reply));
     });
@@ -62,7 +64,7 @@ after(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-beforeEach(() => { calls = []; failUpload = null; });
+beforeEach(() => { calls = []; failUpload = null; storedDraft = null; });
 
 const uploads = () => calls.filter(c => c.url.startsWith('/v3/televersement.awp'));
 const posts = () => calls.filter(c => c.url.includes('/messages.awp'));
@@ -76,19 +78,24 @@ function compose({ typeCompte = 'E', files = [], recipients = [{ id: 7, nom: 'M.
   const overlay = { isConnected: true, firstElementChild: { children: [header, form, status] }, remove() { this.isConnected = false; } };
   const elements = {
     'new-msg-status': status, 'new-msg-files-list': el(), 'msg-annee': el(),
-    'new-msg-subject': { ...el(), value: 'Sujet é' }, 'new-msg-body': { ...el(), innerHTML: '<b>Corps é</b>' },
+    'new-msg-to-chips': el(), 'new-msg-to-hint': el(), 'new-msg-subject': { ...el(), value: 'Sujet é' }, 'new-msg-body': { ...el(), innerHTML: '<b>Corps é</b>' },
   };
-  const ui = { form, status, overlay, elements, timers: [], reloaded: 0 };
+  const ui = { form, status, overlay, elements, timers: [], reloaded: 0, deleted: [], alerts: [], opened: [] };
+  const created = () => ({ ...el(), classList: { add() {} }, appendChild() {} });
   ui.context = vm.createContext({
-    document: { getElementById: id => id === 'new-msg-overlay' ? (overlay.isConnected ? overlay : null) : elements[id] || null },
+    document: { createElement: created, body: { classList: { contains: () => false }, appendChild() {} }, querySelector: () => null, getElementById: id => id === 'new-msg-overlay' ? (overlay.isConnected ? overlay : null) : elements[id] || null },
     fetch, FormData, btoa, unescape, console,
     getProxy: () => base, API_VERSION: '9.9.9', token: 'jeton-test', twoFaToken,
     accountData: { accounts: [{ id: 123, typeCompte }] }, _childEleveView: null, getEleveId: () => 123,
-    getFileIcon: () => '', loadMessages: () => { ui.reloaded++; }, setTimeout: fn => ui.timers.push(fn), files, recipients,
+    edCache: { delete: async key => { ui.deleted.push(key); } }, cachedMessages: {}, selectedMessageId: null, msgData: null,
+    alert: m => ui.alerts.push(m), openMessageDialog: id => ui.opened.push(id), b64d: s => Buffer.from(s, 'base64').toString(),
+    getFileIcon: () => '', loadMessages: async () => { ui.reloaded++; ui.deletedBeforeReload = [...ui.deleted]; }, setTimeout: fn => ui.timers.push(fn), files, recipients,
   });
   const start = APP.indexOf('// ── Nouveau message ──'), end = APP.indexOf('// Restauration de session');
   assert.ok(start > 0 && end > start, 'reperes de app.js introuvables');
-  vm.runInContext(APP.slice(start, end), ui.context);
+  const draftStart = APP.indexOf('async function editDraft('), draftEnd = APP.indexOf('async function _doArchiveAction(');
+  assert.ok(draftStart > 0 && draftEnd > draftStart, 'reperes du brouillon introuvables');
+  vm.runInContext(APP.slice(start, end) + APP.slice(draftStart, draftEnd), ui.context);
   vm.runInContext(`newMsgRecipients = recipients; addMsgAttachments(files); ${set}`, ui.context);
   ui.run = code => vm.runInContext(code, ui.context);
   return ui;
@@ -142,6 +149,8 @@ for (const [compte, typeCompte, dossier, role] of [['eleve', 'E', 'eleves', 'E']
       ui.timers.forEach(f => f());
       assert.equal(ui.overlay.isConnected, false);
       assert.equal(ui.reloaded, 1);
+      assert.deepEqual(ui.deletedBeforeReload, ['messages:123:'], 'la liste ne doit pas etre relue dans le cache');
+      for (const key of ['id', 'draftId', 'responseId']) assert.ok(!(key in message), key);
     });
   }
 }
@@ -216,4 +225,84 @@ test('destinataire sans type connu : rien ne part, meme pas les fichiers', async
   assert.deepEqual([uploads().length, posts().length], [0, 0]);
   assert.match(ui.status.textContent, /Inconnu/);
   assert.equal(ui.form.inert, false);
+});
+
+// Brouillon 38 tel qu'EcoleDirecte le renvoie, ouvert par le bouton Modifier
+const DRAFT = { id: 38, subject: 'Sortie é', content: Buffer.from('<i>Texte é</i>').toString('base64'), responseId: 12, forwardId: 0, brouillon: true,
+  to: [{ id: 7, role: 'P', civilite: 'M.', prenom: 'Jean', nom: 'DUPONT', to_cc_cci: 'to' }, { id: 8, role: 'A', civilite: 'Mme', nom: 'DURAND', to_cc_cci: 'cci' }],
+  files: [{ id: 91, libelle: 'photo.jpg', type: 'PIECE_JOINTE' }, { id: 92, libelle: 'doc.pdf', type: 'PIECE_JOINTE' }] };
+async function openDraft({ typeCompte = '1', reply = { code: 200, data: DRAFT }, cached = {}, selected = 38 } = {}) {
+  storedDraft = reply;
+  const ui = compose({ typeCompte });
+  Object.assign(ui.context, { selectedMessageId: selected, btn: {}, cachedMessages: { 38: cached } });
+  await ui.run('editDraft(38, btn)');
+  assert.equal(ui.run('btn.disabled'), false);
+  return ui;
+}
+
+for (const [typeCompte, dossier] of [['1', 'familles'], ['E', 'eleves']]) {
+  test(`brouillon rouvert (compte ${dossier}) : sujet, texte, destinataires et fichiers repris`, async () => {
+    const ui = await openDraft({ typeCompte });
+    assert.equal(calls[0].url, `/v3/${dossier}/123/messages/38.awp?verbe=get&mode=expediteur&v=9.9.9`);
+    assert.equal(ui.elements['new-msg-subject'].value, 'Sortie é');
+    assert.equal(ui.elements['new-msg-body'].innerHTML, '<i>Texte é</i>');
+    assert.match(ui.elements['new-msg-to-chips'].innerHTML, /M\. Jean DUPONT[\s\S]*Mme DURAND \(Cci\)/);
+    assert.match(ui.elements['new-msg-files-list'].innerHTML, /photo\.jpg[\s\S]*doc\.pdf/);
+    assert.deepEqual(ui.alerts, []);
+  });
+}
+
+for (const [fn, brouillon] of [['saveMsgDraft()', true], ['sendNewMessage()', false]]) {
+  test(`brouillon modifie, ${fn} : le meme message est remplace, avec ses fichiers gardes et le nouveau`, async () => {
+    const ui = await openDraft();
+    ui.run('removeForwardFile(0)');
+    assert.doesNotMatch(ui.elements['new-msg-files-list'].innerHTML, /photo/);
+    ui.context.added = [new File(['x'], 'neuf.txt')];
+    ui.run('addMsgAttachments(added)');
+    await ui.run(fn);
+
+    const { message } = sent();
+    assert.deepEqual([message.id, message.draftId, message.responseId, message.brouillon], [38, 38, 12, brouillon]);
+    assert.ok(!('forwardId' in message));
+    assert.deepEqual(message.files.map(f => f.libelle), ['serveur-1.bin', 'doc.pdf']);
+    assert.deepEqual(message.transfertFiles.map(f => f.id), [92]);
+    assert.deepEqual(message.groupesDestinataires.map(g => [g.selection.type, g.destinataires.map(d => [d.id, d.type, d.to_cc_cci, d.alreadySave])]),
+      [['P', [[7, 'P', 'to', true]]], ['A', [[8, 'A', 'cci', true]]]]);
+
+    ui.context.msgData = { messages: { draft: brouillon ? [{ id: 38 }] : [] } };
+    for (const f of ui.timers) await f();
+    assert.deepEqual(ui.deletedBeforeReload, ['messages:123:', 'msg-content:123:38']);
+    assert.deepEqual(ui.opened, brouillon ? [38] : [], 'detail recharge');
+    assert.equal(ui.run('selectedMessageId'), brouillon ? 38 : null);
+  });
+}
+
+test('brouillon illisible : rien ne s\'ouvre, erreur affichee', async () => {
+  for (const [reply, error] of [[{ code: 500, message: 'Panne' }, /Panne/], [{ code: 200, data: {} }, /contenu absent/]]) {
+    const ui = await openDraft({ reply });
+    assert.equal(ui.alerts.length, 1);
+    assert.match(ui.alerts[0], error);
+    assert.equal(ui.run('_newMsgDraft'), null);
+  }
+});
+
+test('brouillon : destinataires et fichiers absents de la reponse repris de la liste', async () => {
+  const { to, files, ...rest } = DRAFT;
+  const ui = await openDraft({ reply: { code: 200, data: rest }, cached: { to, files } });
+  assert.equal(ui.run('newMsgRecipients.length + _newMsgForwardFiles.length'), 4);
+});
+
+test('autre message ouvert pendant le chargement du brouillon : la fenetre ne s\'ouvre pas', async () => {
+  const ui = await openDraft({ selected: 99 });
+  assert.equal(ui.run('_newMsgDraft'), null);
+  assert.deepEqual(ui.alerts, []);
+});
+
+test('nouveau message apres un brouillon : rien n\'en reste', async () => {
+  const ui = await openDraft();
+  ui.run('openNewMessageDialog({ initialRecipient: { id: 7, nom: "M. Jean DUPONT", type: "teachers" } })');
+  await ui.run('sendNewMessage()');
+  const { message } = sent();
+  assert.ok(!('id' in message));
+  assert.deepEqual([message.files, message.transfertFiles], [[], []]);
 });
