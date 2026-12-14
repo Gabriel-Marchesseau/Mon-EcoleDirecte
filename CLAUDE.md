@@ -198,6 +198,9 @@ Fix : un wrapper de `window.fetch` (`app.js`, près de `silentReauth`) intercept
 ### Badges d'onglets visibles seulement après la visite de l'onglet
 Le badge (nombre de nouveaux messages, nouvelles notes…) n'était calculé que par le chargeur de l'onglet, donc à sa visite. Fix : `checkTabUpdates()` vérifie en arrière-plan, dès l'ouverture ou le rechargement, les onglets non affichés ; badges mémorisés dans `localStorage` jusqu'à la visite ; badge Messages = reçus non lus. Le badge Devoirs était en plus effacé par `updateDevoirsTabCount()` (réécriture du `innerHTML`). Détails : CLAUDE-ui.md, « Badges d'onglets ». **Non vérifié dans un vrai navigateur** au moment du correctif (2026-12-06).
 
+### Mémos effacés à la déconnexion
+`logout()` appelait `edCache.clear()`, qui vidait aussi les mémos, stockés seulement dans le navigateur. `clear()` garde désormais les clés `memos:*`, et `resetMemos()` retire de la mémoire et de l'écran ceux du compte quitté. Ne jamais vider le magasin IndexedDB en entier.
+
 ### Messages — texte noir en mode sombre
 Certains messages portent `color:#000 !important` inline, que la feuille de style ne peut pas surcharger. `renderMessageContent()` retire `color`/`background` des styles inline après `innerHTML` ; la règle CSS de `#msg-dialog-content` vise `*` (pas seulement div/p/span).
 
