@@ -33,6 +33,7 @@ register-protocol.ps1       # Inscrit (ou retire, -Remove) le protocole mon-ecol
 test/run-ps1.test.js        # Tests de run.ps1 — `npm test` (node --test)
 test/register-protocol.test.js  # Vrai script sur une clé HKCU temporaire
 test/pieces-jointes.test.js # Pièces jointes des messages : vrai code d'app.js (vm) → vrai proxy.js → faux EcoleDirecte local
+test/recherche-messages.test.js # Recherche dans les messages : vrai code d'app.js (vm) + faux fetch
 test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 test/proxy.test.js          # Vrai proxy.js face à un faux EcoleDirecte : proxy local et serveur commun
 test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec proxy.js
@@ -55,7 +56,7 @@ CLAUDE-ui.md                # Composants UI notables
 | Notes | Tableau trié par trimestre + graphique Chart.js (zones colorées, hachures, légende cliquable, courbe moyenne classe par note) |
 | Devoirs | Liste groupée par date, toggle fait/non-fait (API PUT), badge PJ, détail + PJ téléchargeables, sélection visuelle persistante, filtre "Faits" + filtre "Interros", badge count dans l'onglet |
 | Cours | Trois sous-onglets : **Contenus de séances** (plage de dates, J-14 → aujourd'hui, groupé par jour, filtre par matière) + **Espaces de travail** (liste + explorateur arborescence, lazy-load sous-dossiers, ouverture fichiers dans Collabora Online via WOPI) + **Manuels** (liste manuels numériques, ouverture CAS) |
-| Messages | Reçus/envoyés/brouillons/archivés, PJ téléchargeables, marquage lu, décoding entités HTML natif, sélection persistante, filtre "Non lus", bouton Archiver/Désarchiver dans le dialog (selon onglet actif) |
+| Messages | Reçus/envoyés/brouillons/archivés, PJ téléchargeables, marquage lu, décoding entités HTML natif, sélection persistante, filtre "Non lus", **recherche** (objet, contenu, expéditeur, destinataires : filtre local + recherche d'EcoleDirecte), bouton Archiver/Désarchiver dans le dialog (selon onglet actif) |
 | Messages — Correspondances | Carnet de correspondance élève (lettres/docs reçus), badge PJ PDF, badge signature, `fetchCorrespondanceCount()` en arrière-plan dès le chargement Messages |
 | Messages — Contacts | Liste contacts (Professeurs / Personnels / Autres), bouton "Écrire" → ouvre composition avec destinataire pré-rempli |
 | Nouveau message | Dialog composition : éditeur enrichi (contenteditable), PJ drop zone, sélecteur destinataires (contact picker tabulé), modes Répondre / Transférer avec message cité |
@@ -293,7 +294,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… »).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… »).
 
 ---
 

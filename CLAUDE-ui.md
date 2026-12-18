@@ -124,6 +124,15 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Pendant l'envoi, `setMsgFormLocked()` fige tout sauf le premier enfant du dialog (en-tête, bouton ×) et le dernier (`#new-msg-status`) : garder cet ordre
 - `addMsgAttachments()` refuse un fichier de plus de 100 Mo (`MSG_MAX_FILE_MB`)
 
+## Messages — recherche
+- Champ `#msg-search` (`type="search"`, croix native pour vider) dans `.msg-toolbar`, après « Non lus » ; bordure et fond de `#contact-search`, 34px de haut. Masqué dans l'onglet Correspondances. ≤ 667px : ligne à part sous les filtres, police 16px (pas de zoom iOS au focus)
+- Deux temps (`onMsgSearchInput()`) : filtre local immédiat sur la liste chargée (objet décodé, expéditeur, **tous** les destinataires, `normalizeSearchText()` = minuscules sans accents), puis après 400 ms sans frappe et dès 2 caractères, `runMsgServerSearch()` : `query=` d'EcoleDirecte sur le dossier affiché et l'année choisie (cf. CLAUDE-api.md). Résultats réunis par id, l'objet déjà chargé gardé (état lu à jour) ; un message trouvé hors des 100 chargés est ajouté à `cachedMessages` pour pouvoir s'ouvrir
+- `_msgSearch.key` = `[élève, dossier, année, texte]` : une réponse dont la clé n'est plus la courante est ignorée (« sac » arrivé après « sachet ») ; la même recherche n'est jamais refaite (`applyMessages()` passe deux fois). `loadMessages()` remet la clé à zéro (liste relue = recherche refaite), `switchMsgTab()` relance la recherche dans le nouveau dossier, `resetMsgSearch()` vide tout (déconnexion, changement d'enfant)
+- Ligne d'état `.msg-search-status` au-dessus de la liste : chargement, nombre trouvé, hors ligne (filtre local seul), erreur (message d'EcoleDirecte). Texte trouvé surligné par `highlightSearch()` (`mark.msg-search-hit`, jaune ; dark `#854d0e`), qui échappe le HTML ; sans recherche, l'objet reste affiché tel qu'avant
+- En recherche, la ligne « À : » montre le destinataire qui correspond, pas forcément le premier
+- `refreshMsgList()` réaffiche la liste du dossier actif (filtres + recherche) en gardant le conteneur `#msg-list`
+- Rien n'est mis en cache IndexedDB. Tests : `test/recherche-messages.test.js`
+
 ## Sélecteur compte enfant (compte parent)
 - `#child-account-bar` avec `#child-account-selector` — visible uniquement sur compte parent
 - `switchChildAccountView(eleveId, initialTab?)` — bascule entre vue parent (5 onglets) et vue élève associé
