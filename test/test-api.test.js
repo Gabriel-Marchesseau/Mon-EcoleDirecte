@@ -179,6 +179,27 @@ test('test complet : une requete a la fois, resultat memorise, puis « changé �
   assert.match(ui2.copied, /200  Accueil \[b\] {2}\(CHANGÉ — Avant : code 200 — a\)/);
 });
 
+test('Devoirs : des cles en dates ne comptent pas comme un changement, une vraie cle de plus si', async () => {
+  const ui = setup();
+  const shape = ui.run(`apiDiagShape({ '2026-12-18': [], '2027-01-04': [] })`);
+  assert.equal(shape.text, '2 dates');
+  assert.equal(shape.sig, 'AAAA-MM-JJ');
+  assert.equal(ui.run(`apiDiagShape({ '2027-01-04': [], parametrage: {} }).text`), 'parametrage, 1 date');
+
+  // Resultat memorise avant la regle (liste de dates), puis d'autres dates le 23
+  const store = { ed_api_diag_700: JSON.stringify({ date: 1, apiVersion: '9.9.9', results: {
+    'enfant-11|Devoirs': { code: 200, sig: '2026-12-18,2027-01-04', text: '2026-12-18, 2027-01-04' },
+    'enfant-12|Devoirs': { code: 200, sig: '2026-12-18,2027-01-04', text: '2026-12-18, 2027-01-04' },
+  } }) };
+  const ui2 = setup({ store });
+  await runAll(ui2, call => !call.url.includes('cahierdetexte.awp') ? { code: 200, data: {} }
+    : call.url.includes('/Eleves/11/') ? { code: 200, data: { '2026-12-23': [], '2027-01-05': [] } }
+    : { code: 200, data: { '2026-12-23': [], nouveau: 1 } });
+  const changed = Object.entries(ui2.cells).filter(([, c]) => c.innerHTML.includes('api-diag-changed')).map(([sel]) => sel);
+  assert.equal(changed.length, 1, `une seule ligne « changé » : ${changed}`);
+  assert.match(ui2.body.children[0].children[0].byId['#api-diag-summary'].textContent, /1 différent\(s\) du test précédent$/);
+});
+
 test('fermer la fenetre arrete le test et ne memorise rien', async () => {
   const store = {};
   const ui = setup({ store });
