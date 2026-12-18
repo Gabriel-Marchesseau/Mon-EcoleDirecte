@@ -37,6 +37,7 @@ test/recherche-messages.test.js # Recherche dans les messages : vrai code d'app.
 test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 test/proxy.test.js          # Vrai proxy.js face à un faux EcoleDirecte : proxy local et serveur commun
 test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec proxy.js
+test/test-api.test.js       # Paramètres → « Tester l'API EcoleDirecte » : vrai code d'app.js (vm) + faux fetch
 deploiement/vm/             # Serveur commun sur la VM de la Freebox (cf. section dédiée)
 Installer_Mon_EcoleDirecte.bat
 Lancer_Mon_EcoleDirecte.bat
@@ -66,7 +67,7 @@ CLAUDE-ui.md                # Composants UI notables
 | Situation financière (parent) | Quatre sous-onglets : **Factures** (compte standard : solde, avenir, historique hors factures) + **Porte-monnaie** (comptes portemonnaie/pmactivite avec consommations en cours + sous-écritures) + **Mode de règlement** (mode, IBAN, titulaire) + **Paiements en ligne** (groupes de services/pm avec image, montant, détail base64) |
 | Vie scolaire (parent) | Deux sous-onglets : **Dossier d'inscription** + **Sondages** |
 | Mémos | Notes locales (IndexedDB), éditeur rich-text, date d'échéance, tri colonnes, filtres "Faits"/"Expirés", export/import CSV, résolution de conflits d'import |
-| Onglet ··· | Appel API manuel libre |
+| Paramètres → « Tester l'API EcoleDirecte » | Diagnostic : interroge en lecture chaque adresse des onglets avec la session ouverte, affiche code et message d'EcoleDirecte, compare au test précédent, rapport à copier (cf. CLAUDE-ui.md). L'ancien onglet ··· (appel API libre) n'existe plus |
 
 Fonctionnalités transversales : dark mode, cache IndexedDB stale-while-revalidate (TTL 30 min), badges nouveautés, mode hors-ligne (session expirée → reconnexion silencieuse automatique ou cache conservé + bannière reconnexion), routeur SPA (URL par onglet), label fraîcheur, refresh forcé, arrêt proxy, double auth 2FA avec QCM et réponses automatiques configurables + sauvegarde auto des réponses manuelles, **paramètres page par défaut** (dialog engrenage, configurable par compte), **support compte parent** (5 onglets : Accueil, Messages, Documents, Situation financière, Vie scolaire), **sélecteur compte enfant** (vue élève depuis compte parent — EDT, notes, devoirs, absences/vie scolaire, messages pleinement fonctionnels ; vue persistée dans localStorage).
 
@@ -294,7 +295,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… »).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… » ; test de l'API, `test/test-api.test.js`).
 
 ---
 

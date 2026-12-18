@@ -200,6 +200,33 @@
   body.dark .msg-search-status.error { color: #f87171; }
   mark.msg-search-hit { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
   body.dark mark.msg-search-hit { background: #854d0e; color: #fef9c3; }
+
+  /* Test de l'API (Paramètres → « Tester l'API EcoleDirecte ») */
+  .api-diag-dlg { background: var(--bg2); color: var(--text); border-radius: 12px; padding: 1.5rem; max-width: 620px; width: 100%; max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,.35); position: relative; }
+  .api-diag-list { overflow-y: auto; min-height: 0; border-top: 1px solid var(--border); }
+  .api-diag-group { font-size: 12px; font-weight: 600; color: var(--text2); padding: 12px 0 4px; }
+  .api-diag-row { display: flex; align-items: center; gap: 10px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .api-diag-label { flex: 0 0 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .api-diag-result { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .api-diag-code { flex-shrink: 0; min-width: 34px; text-align: center; font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 10px; }
+  .api-diag-code.ok   { background: #dcfce7; color: #15803d; }
+  .api-diag-code.vide { background: #fef3c7; color: #b45309; }
+  .api-diag-code.ko   { background: #fee2e2; color: #b91c1c; }
+  body.dark .api-diag-code.ok   { background: #14532d; color: #86efac; }
+  body.dark .api-diag-code.vide { background: #451a03; color: #f59e0b; }
+  body.dark .api-diag-code.ko   { background: #3a1a1a; color: #fca5a5; }
+  .api-diag-changed { flex-shrink: 0; font-size: 11px; font-weight: 600; color: #b45309; cursor: help; }
+  body.dark .api-diag-changed { color: #f59e0b; }
+  .api-diag-detail { flex: 1; min-width: 0; color: var(--text3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .api-diag-ms { flex-shrink: 0; color: var(--text4); font-size: 11px; }
+  .api-diag-alert { color: #b91c1c !important; font-weight: 500; }
+  body.dark .api-diag-alert { color: #f87171 !important; }
+  @media (max-width: 667px) {
+    .api-diag-label { flex-basis: 110px; }
+    .api-diag-ms { display: none; }
+    /* Pas d'infobulle au toucher : le message s'affiche en entier */
+    .api-diag-detail { white-space: normal; overflow-wrap: anywhere; }
+  }
   .tab-freshness-row { display: flex; align-items: center; gap: 6px; margin-left: auto; padding-right: 6px; background: var(--bg); border-left: 1px solid var(--border); padding-left: 8px; border-radius: 8px; }
   .tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #1d4ed8; color: #fff; font-size: 10px; font-weight: 700; margin-left: 4px; grid-area: 1 / 2; vertical-align: middle; }
   .espaces-layout { display: flex; flex-direction: row; }
