@@ -86,7 +86,7 @@ let sessionExpired = false;
 function getProxy() { return window.location.origin; }
 
 // ── Version API EcoleDirecte ────────────────────────────────
-const API_VERSION = '4.101.3';
+const API_VERSION = '4.104.8';
 
 // ── Version du projet (package.json) ───────────────────────
 // Injectée par le proxy à la place du placeholder __APP_VERSION__ (attribut data-version

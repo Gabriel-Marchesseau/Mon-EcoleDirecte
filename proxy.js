@@ -48,7 +48,7 @@ const MIME = {
 
 const PORT        = 3131;
 const API_HOST    = 'api.ecoledirecte.com';
-const API_VERSION = '4.101.3';
+const API_VERSION = '4.104.8';
 
 let sslOptions;
 if (!HTTP_MODE) {

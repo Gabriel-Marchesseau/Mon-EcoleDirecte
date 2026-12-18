@@ -5,7 +5,7 @@
 ## API EcoleDirecte
 
 - **Base** : `https://api.ecoledirecte.com/v3/`
-- **Version d'API** : constante `API_VERSION` — définie **deux fois** (`app.js` et `proxy.js`), à garder synchronisée. Envoyée en `?v=` et en header `X-ApisVer`. EcoleDirecte rejette les versions trop anciennes sur certains modules avec un **code 210** (cf. bug corrigé dans CLAUDE.md) — à bumper en recopiant la valeur d'un curl capturé sur l'appli officielle.
+- **Version d'API** : constante `API_VERSION` — définie **deux fois** (`app.js` et `proxy.js`), à garder synchronisée. Envoyée en `?v=` et en header `X-ApisVer`. EcoleDirecte rejette les versions trop anciennes sur certains modules avec un **code 210** (cf. bug corrigé dans CLAUDE.md) — à bumper en recopiant la valeur d'un curl capturé sur l'appli officielle. Valeur actuelle : `4.104.8`, relevée par Martial sur l'appli officielle le 2026-12-18 (`4.101.3` auparavant) ; les `v=` des exemples ci-dessous sont cette même constante.
 - **Auth** : token GTK + session cookie + `X-Token` header après login
 - **Double auth** : code 250 → QCM base64 → PUT → re-login avec `fa:[{cn,cv}]`
 - **Contenus** (devoirs, messages) encodés en base64 → `b64d()` pour décoder
@@ -22,20 +22,20 @@
 - **Sondages** : `GET /v3/edforms.awp?verbe=getlist` → liste des sondages
 - **Manuels** : ouverts via endpoint CAS `/cas-redirect?url=...` (proxy suit la redirection authentifiée)
 - **Accueil / post-its** : `POST /v3/E/{eleveId}/timelineAccueilCommun.awp?verbe=get` → `{ postits: [{type, contenu (base64), dateDebut, dateFin, auteur}] }`
-- **Accueil parent** : `POST /v3/1/{accountId}/timelineAccueilCommun.awp?verbe=get&v=4.101.3` (vs `/v3/E/{eleveId}/...` pour l'élève)
-- **Porte-monnaie (élève)** : `POST /v3/comptes/detail.awp?verbe=get&v=4.101.3` avec `data={eleveId}` → comptes portemonnaie de l'élève
-- **Finances parent** : `POST /v3/comptes/detail.awp?verbe=get&v=4.101.3` avec `data={}` (sans eleveId) → tous les comptes famille `{ comptes: [{typeCompte, libelle, solde, accomptesEtCautions, avenir, ecritures}], parametrage }`
-- **Mode de règlement parent** : `POST /v3/famillemodedereglement.awp?verbe=get&v=4.101.3` avec `data={}` → `{ demandeencours, modedereglement, iban, domiciliation, bic, tire }`
-- **Paiements en ligne parent** : `POST /v3/boutique/paiementsenligne.awp?verbe=get&v=4.101.3` avec `data={}` → tableau de groupes `[{ libelle, paiements: [{id, idEleve, img, libelle, libellePanier, montant, montantModifiable, quantiteModifiable, typePaiement (pm|service), detail (base64), isPMPayable}] }]`
-- **Soldes porte-monnaie (sans détail)** : `POST /v3/comptes/sansdetails.awp?verbe=get&v=4.101.3` avec `data={}` → `{ comptes: [{typeCompte, idEleve, solde, …}] }` — utilisé pour afficher le solde pm à côté des items de paiement
-- **Documents famille** : `POST /v3/familledocuments.awp?archive=&verbe=get&v=4.101.3` → `{ administratifs, notes, factures, inscriptions, viescolaire, entreprises, listesPiecesAVerser }`
+- **Accueil parent** : `POST /v3/1/{accountId}/timelineAccueilCommun.awp?verbe=get&v=4.104.8` (vs `/v3/E/{eleveId}/...` pour l'élève)
+- **Porte-monnaie (élève)** : `POST /v3/comptes/detail.awp?verbe=get&v=4.104.8` avec `data={eleveId}` → comptes portemonnaie de l'élève
+- **Finances parent** : `POST /v3/comptes/detail.awp?verbe=get&v=4.104.8` avec `data={}` (sans eleveId) → tous les comptes famille `{ comptes: [{typeCompte, libelle, solde, accomptesEtCautions, avenir, ecritures}], parametrage }`
+- **Mode de règlement parent** : `POST /v3/famillemodedereglement.awp?verbe=get&v=4.104.8` avec `data={}` → `{ demandeencours, modedereglement, iban, domiciliation, bic, tire }`
+- **Paiements en ligne parent** : `POST /v3/boutique/paiementsenligne.awp?verbe=get&v=4.104.8` avec `data={}` → tableau de groupes `[{ libelle, paiements: [{id, idEleve, img, libelle, libellePanier, montant, montantModifiable, quantiteModifiable, typePaiement (pm|service), detail (base64), isPMPayable}] }]`
+- **Soldes porte-monnaie (sans détail)** : `POST /v3/comptes/sansdetails.awp?verbe=get&v=4.104.8` avec `data={}` → `{ comptes: [{typeCompte, idEleve, solde, …}] }` — utilisé pour afficher le solde pm à côté des items de paiement
+- **Documents famille** : `POST /v3/familledocuments.awp?archive=&verbe=get&v=4.104.8` → `{ administratifs, notes, factures, inscriptions, viescolaire, entreprises, listesPiecesAVerser }`
 - **Messages parent** : `/v3/familles/{eleveId}/messages.awp` (lecture et envoi) à la place de `/v3/eleves/{eleveId}/messages.awp`
 - **Recherche dans les messages** : même requête que la liste (`fetchMessagesFolder()`), avec `query=<texte>` (encodé). EcoleDirecte cherche dans l'objet **et le contenu**, mais **dans un seul dossier** (`typeRecuperation`) : les autres listes de la réponse reviennent vides. Les résultats ne sont pas limités aux 100 messages chargés. Constaté par Martial sur l'appli officielle le 2026-12-18 (« sachet », présent seulement dans le corps, trouve le message « BANQUE ALIMENTAIRE », compte parent). Couverture des noms d'expéditeur côté serveur non vérifiée : le filtre local s'en charge. La réponse donne aussi les totaux (`data.pagination.messagesRecusCount`, `messagesEnvoyesCount`, `messagesArchivesCount`, `messagesDraftCount`, `messagesRecusNotReadCount`), non utilisés pour l'instant
 - **Année des messages (`anneeMessages`)** : envoyer `""` (vide) pour l'année scolaire en cours — le serveur la résout lui-même, comme `anneeScolaire: ""` pour les notes. Ne jamais coder une année en dur (`"2025-2026"`) : elle deviendrait obsolète à la rentrée suivante (cf. bug corrigé dans CLAUDE.md). Seules les années passées doivent être passées explicitement (`"YYYY-YYYY"`), pour consulter les archives.
 - **Marquage lu messages parent** : pas de requête `verbe=put` séparée (contrairement au compte élève) ; le fetch du contenu utilise `verbe=get` comme pour l'élève
-- **Autorisations de sortie** : `POST /v3/eleves/{eleveId}/niveaux/0/autorisationsSortie.awp?verbe=get&v=4.101.3` avec `data={}` → `{ autorisations: [{jour, autorisationsMatin:{arriveeTardive,intercours,sortieAnticipee:{etat}}, autorisationsApresMidi:{…}}], demandesFamille, demandesEtab, parametrage:{libellesAutorisations} }` — disponible uniquement en vue enfant depuis compte parent
-- **Porte-monnaie enfant (depuis compte parent)** : `POST /v3/comptes/detail.awp?verbe=get&v=4.101.3` avec `data={"eleveId": id}` → comptes de cet enfant uniquement (même endpoint que porte-monnaie élève mais appelé depuis `loadVspPorteMonnaieParent()` séparément)
-- **Vie de classe** : `POST /v3/Classes/{classeId}/viedelaclasse.awp?verbe=get&v=4.101.3` avec `data={}` → messages/actualités de la classe. `classeId` extrait de `eleve.classe.id` (profil) — stocké dans `_childEleveView.classeId` pour la vue enfant, ou via `getIdClasse()` pour un compte élève direct.
+- **Autorisations de sortie** : `POST /v3/eleves/{eleveId}/niveaux/0/autorisationsSortie.awp?verbe=get&v=4.104.8` avec `data={}` → `{ autorisations: [{jour, autorisationsMatin:{arriveeTardive,intercours,sortieAnticipee:{etat}}, autorisationsApresMidi:{…}}], demandesFamille, demandesEtab, parametrage:{libellesAutorisations} }` — disponible uniquement en vue enfant depuis compte parent
+- **Porte-monnaie enfant (depuis compte parent)** : `POST /v3/comptes/detail.awp?verbe=get&v=4.104.8` avec `data={"eleveId": id}` → comptes de cet enfant uniquement (même endpoint que porte-monnaie élève mais appelé depuis `loadVspPorteMonnaieParent()` séparément)
+- **Vie de classe** : `POST /v3/Classes/{classeId}/viedelaclasse.awp?verbe=get&v=4.104.8` avec `data={}` → messages/actualités de la classe. `classeId` extrait de `eleve.classe.id` (profil) — stocké dans `_childEleveView.classeId` pour la vue enfant, ou via `getIdClasse()` pour un compte élève direct.
 - **Espaces de travail (messagerie — élève)** : `POST /v3/E/{eleveId}/espacestravail.awp?verbe=get&typeModule=messagerie` → liste des espaces ; pour compte parent : `/v3/1/{accountId}/...` (accountId = `accountData.accounts[0].id`). L'onglet "Espace de travail" est masqué dans le contact picker pour les comptes parent.
 - **Contacts espace de travail (messagerie)** : `POST /v3/messagerie/contacts/espacesTravail.awp?idEspace={id}&verbe=get` → `{ contacts: [{id, civilite, nom, prenom, matiere|fonction|profil, …}] }`. Body : `{eleveId}` pour compte élève, `{}` pour compte parent.
 - **Téléversement d'une pièce jointe de message** : `POST /v3/televersement.awp?verbe=post&v=…`, un fichier par requête, en `multipart/form-data` dans le champ `file`, avec `X-Token` (et `2fa-token`). Réponse `{ code: 200, data: { unc, libelle } }` : `unc` est le chemin du fichier temporaire. 100 Mo au plus par fichier (limite de l'appli officielle). Pas de paramètre `mode` (`mode=CLOUD` + `dest` dépose dans le cloud, pas dans un message)
@@ -129,7 +129,7 @@ leTypeDeFichier=FICHIER_CDT      ← IMPORTANT : pas CLOUD_ELEVE
 const headers = {
   'Content-Type': 'application/x-www-form-urlencoded',
   'X-Token': token,
-  'X-ApisVer': '4.101.3'         ← version récente requise
+  'X-ApisVer': '4.104.8'         ← version récente requise
 };
 if (twoFaToken) headers['2fa-token'] = twoFaToken;
 ```
