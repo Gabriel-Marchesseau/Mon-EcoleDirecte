@@ -3874,12 +3874,21 @@ function apiDiagGroups() {
 }
 
 // Forme de `data` : `sig` sert à la comparaison (pas le nombre d'éléments, qui change d'un jour à l'autre)
+// Clés en forme de date (Devoirs : une clé par jour) : comptées comme « des dates », sinon le test
+// marquerait « changé » chaque jour. Appliquée aussi à un résultat mémorisé avant cette règle.
+const _API_DIAG_DATE = /^\d{4}-\d{2}-\d{2}$/;
+function _apiDiagSig(keys) {
+  return [...new Set(keys.map(k => _API_DIAG_DATE.test(k) ? 'AAAA-MM-JJ' : k))].sort().join(',');
+}
+
 function apiDiagShape(data) {
   if (data == null) return { sig: '', text: '' };
   if (Array.isArray(data)) return { sig: 'tableau', text: `tableau de ${data.length}` };
   if (typeof data === 'object') {
     const keys = Object.keys(data).sort();
-    return { sig: keys.join(','), text: keys.length ? keys.join(', ') : 'objet vide' };
+    const dates = keys.filter(k => _API_DIAG_DATE.test(k)).length;
+    const text = [...keys.filter(k => !_API_DIAG_DATE.test(k)), ...(dates ? [`${dates} date${dates > 1 ? 's' : ''}`] : [])].join(', ');
+    return { sig: _apiDiagSig(keys), text: text || 'objet vide' };
   }
   return { sig: typeof data, text: typeof data };
 }
@@ -3975,7 +3984,7 @@ async function openApiDiagnostic() {
       results[key] = { code: r.code, sig: r.shape.sig, text: r.shape.text };
       counts[r.level]++;
       const old = prev?.results?.[key];
-      const changed = old && (old.code !== r.code || old.sig !== r.shape.sig);
+      const changed = old && (old.code !== r.code || _apiDiagSig(String(old.sig ?? '').split(',')) !== r.shape.sig);
       if (changed) counts.change++;
       const codeTxt = r.code == null ? '—' : r.code;
       const avant = changed ? `Avant : code ${old.code ?? '—'}${old.text ? ` — ${old.text}` : ''}` : '';
