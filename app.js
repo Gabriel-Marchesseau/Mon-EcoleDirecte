@@ -508,15 +508,6 @@ async function silentLoginWithFa(fa, twoFaTokenValue, savedSession) {
   }
 }
 
-const ROUTES = [
-  { label: 'Notes',           method: 'POST', path: '/v3/eleves/{id}/notes.awp?verbe=get',        body: 'data={}' },
-  { label: 'Emploi du temps', method: 'POST', path: '/v3/E/{id}/emploidutemps.awp?verbe=get',     body: 'data={"dateDebut":"2026-03-10","dateFin":"2026-03-16"}' },
-  { label: 'Messages',        method: 'POST', path: '/v3/eleves/{id}/messages.awp?verbe=get',     body: 'data={"anneeMessages":""}' },
-  { label: 'Cahier de textes',method: 'POST', path: '/v3/eleves/{id}/cahierdetexte.awp?verbe=get',body: 'data={}' },
-  { label: 'Absences',        method: 'POST', path: '/v3/eleves/{id}/viescolaire.awp?verbe=get',  body: 'data={}' },
-  { label: 'Infos compte',    method: 'POST', path: '/v3/eleves/{id}/infos.awp?verbe=get',        body: 'data={}' },
-];
-
 function _rebuildTabBar(tabs) {
   _currentTabs = tabs;
   const bar = document.getElementById('tab-bar');
@@ -3782,6 +3773,10 @@ function openSettingsDialog() {
     <div style="font-size:16px;font-weight:600;margin-bottom:4px">Paramètres</div>
     <div style="font-size:13px;color:var(--text3);margin-bottom:14px">Page affichée par défaut à l'ouverture</div>
     <div id="settings-tab-btns" style="display:flex;flex-direction:column;gap:6px;margin-bottom:20px">${tabBtns}</div>
+    <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:20px">
+      <div style="font-size:13px;color:var(--text3);margin-bottom:8px">Diagnostic : interroge EcoleDirecte pour chaque onglet et affiche sa réponse</div>
+      <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
+    </div>
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" class="btn" style="height:34px;font-size:13px;padding:0 14px">Annuler</button>
       <button onclick="saveSettingsDefault()" class="btn btn-primary" style="height:34px;font-size:13px;padding:0 14px">Valider</button>
@@ -3808,6 +3803,230 @@ function saveSettingsDefault() {
     localStorage.setItem(`ed_default_tab_${_currentAccountId}`, _settingsPendingDefault);
   }
   if (_settingsOverlayEl) _settingsOverlayEl.remove();
+}
+
+// ── Diagnostic de l'API EcoleDirecte (Paramètres → « Tester l'API EcoleDirecte ») ──────────
+// Interroge, avec la session ouverte, les adresses EN LECTURE des onglets et affiche pour chacune le code et
+// le message d'EcoleDirecte, puis les compare au test précédent (mémorisé par compte dans localStorage).
+// Requêtes écrites ici à part, volontairement : les fonctions des onglets cachent ce qu'on veut voir
+// (message perdu, code 210 changé en liste vide). Une adresse changée dans un onglet est à changer ici aussi.
+// Jamais d'écriture, jamais le contenu d'un message (le lire le marquerait comme lu).
+const API_DIAG_STORE = () => `ed_api_diag_${_currentAccountId}`;
+let _apiDiagRun = 0; // numéro du test en cours : fermer la fenêtre arrête la boucle
+
+function apiDiagGroups() {
+  const acc = accountData?.accounts ? accountData.accounts[0] : accountData;
+  if (!acc) return [];
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const mon = getMondayOfWeek(0);
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const msgList = base => `${base}?force=false&typeRecuperation=received&idClasseur=0&orderBy=date&order=desc&query=&onlyRead=&page=0&itemsPerPage=100&getAll=0&verbe=get`;
+  const profil = { label: 'Profil', path: `/v3/logins/${acc.idLogin || acc.id}.awp?verbe=get` };
+
+  const eleveProbes = (id, classeId, compteEleve) => [
+    { label: 'Emploi du temps', path: `/v3/E/${id}/emploidutemps.awp?verbe=get`, data: { dateDebut: ymd(mon), dateFin: ymd(sun) } },
+    { label: 'Notes',           path: `/v3/eleves/${id}/notes.awp?verbe=get`, data: { anneeScolaire: '' } },
+    { label: 'Devoirs',         path: `/v3/Eleves/${id}/cahierdetexte.awp?verbe=get` },
+    { label: 'Séances du jour', path: `/v3/Eleves/${id}/cahierdetexte/${ymd(new Date())}.awp?verbe=get` },
+    { label: 'Messages reçus',  path: msgList(`/v3/eleves/${id}/messages.awp`), data: { anneeMessages: '' } },
+    { label: 'Correspondances', path: `/v3/eleves/${id}/eleveCarnetCorrespondance.awp?verbe=get` },
+    { label: 'Vie scolaire',    path: `/v3/eleves/${id}/viescolaire.awp?verbe=get` },
+    { label: 'Porte-monnaie',   path: '/v3/comptes/detail.awp?verbe=get', data: { eleveId: id } },
+    ...(classeId ? [{ label: 'Vie de classe', path: `/v3/Classes/${classeId}/viedelaclasse.awp?verbe=get` }] : []),
+    ...(compteEleve ? [
+      { label: 'Accueil',             path: `/v3/E/${id}/timelineAccueilCommun.awp?verbe=get` },
+      { label: 'QCM',                 path: `/v3/eleves/${id}/qcms/0/associations.awp?verbe=get` },
+      { label: 'Sondages',            path: '/v3/edforms.awp?verbe=getlist', data: { eleveId: id } },
+      { label: 'Espaces de travail',  path: `/v3/E/${id}/espacestravail.awp?verbe=get&typeModule=espaceTravail` },
+      { label: 'Manuels',             path: `/v3/Eleves/${id}/manuelsNumeriques.awp?verbe=get` },
+      { label: 'Contacts : professeurs', path: `/v3/messagerie/contacts/professeurs.awp?nom=&idClasse=${classeId}&verbe=get` },
+      { label: 'Contacts : personnels',  path: '/v3/messagerie/contacts/personnels.awp?verbe=get' },
+      { label: 'Contacts : entreprises', path: '/v3/messagerie/contacts/entreprises.awp?verbe=get' },
+    ] : [
+      { label: 'Autorisations de sortie', path: `/v3/eleves/${id}/niveaux/0/autorisationsSortie.awp?verbe=get` },
+    ]),
+  ];
+
+  if (acc.typeCompte === 'E') {
+    return [{ id: 'eleve', title: 'Compte élève', probes: [profil, ...eleveProbes(acc.id, getIdClasse(), true)] }];
+  }
+  const parent = {
+    id: 'parent', title: 'Compte parent', probes: [
+      profil,
+      { label: 'Accueil',               path: `/v3/1/${acc.id}/timelineAccueilCommun.awp?verbe=get` },
+      { label: 'Messages reçus',        path: msgList(`/v3/familles/${acc.id}/messages.awp`), data: { anneeMessages: '' } },
+      { label: 'Documents',             path: '/v3/familledocuments.awp?archive=&verbe=get' },
+      { label: 'Situation financière',  path: '/v3/comptes/detail.awp?verbe=get' },
+      { label: 'Soldes porte-monnaie',  path: '/v3/comptes/sansdetails.awp?verbe=get' },
+      { label: 'Mode de règlement',     path: '/v3/famillemodedereglement.awp?verbe=get' },
+      { label: 'Paiements en ligne',    path: '/v3/boutique/paiementsenligne.awp?verbe=get' },
+      { label: "Dossier d'inscription", path: '/v3/inscriptions/familleDossierInscription.awp?verbe=get' },
+      { label: 'Sondages',              path: '/v3/edforms.awp?verbe=getlist', data: { anneeForms: getCurrentAnnee(), typeEntity: '1', idEntity: acc.id } },
+      { label: 'Coordonnées',           path: '/v3/famillecoordonnees.awp?verbe=get' },
+    ],
+  };
+  const enfants = (acc.profile?.eleves || acc.eleves || []).map(e => ({
+    id: `enfant-${e.id}`,
+    title: `Vue enfant : ${e.prenom || e.login || `élève ${e.id}`}`,
+    probes: eleveProbes(e.id, e.classe?.id || e.idClasse || '', false),
+  }));
+  return [parent, ...enfants];
+}
+
+// Forme de `data` : `sig` sert à la comparaison (pas le nombre d'éléments, qui change d'un jour à l'autre)
+function apiDiagShape(data) {
+  if (data == null) return { sig: '', text: '' };
+  if (Array.isArray(data)) return { sig: 'tableau', text: `tableau de ${data.length}` };
+  if (typeof data === 'object') {
+    const keys = Object.keys(data).sort();
+    return { sig: keys.join(','), text: keys.length ? keys.join(', ') : 'objet vide' };
+  }
+  return { sig: typeof data, text: typeof data };
+}
+
+async function probeApi(p) {
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION };
+  if (twoFaToken) headers['2fa-token'] = twoFaToken;
+  const t0 = performance.now();
+  const ms = () => Math.round(performance.now() - t0);
+  let resp, text;
+  try {
+    resp = await fetch(`${getProxy()}${p.path}&v=${API_VERSION}`, {
+      method: 'POST', headers, body: `data=${encodeURIComponent(JSON.stringify(p.data || {}))}`,
+    });
+    text = await resp.text();
+  } catch (e) {
+    return { level: 'ko', code: null, message: `Erreur réseau : ${e.message}`, ms: ms(), shape: apiDiagShape(null) };
+  }
+  let d;
+  try { d = JSON.parse(text); } catch {
+    // Page HTML (maintenance, adresse inconnue…) au lieu de JSON
+    const extrait = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    return { level: 'ko', code: null, message: `Réponse non JSON (HTTP ${resp.status})${extrait ? ` : ${extrait}` : ''}`, ms: ms(), shape: apiDiagShape(null) };
+  }
+  const code = d?.code ?? null;
+  return {
+    level: code === 200 ? 'ok' : code === 210 ? 'vide' : 'ko',
+    code, message: d?.message || '', ms: ms(), shape: apiDiagShape(d?.data),
+  };
+}
+
+function _apiDiagEsc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function _apiDiagDate(ts) {
+  return new Date(ts).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+}
+
+async function openApiDiagnostic() {
+  if (_settingsOverlayEl) _settingsOverlayEl.remove();
+  if (!token || sessionExpired) return;
+  const groups = apiDiagGroups();
+  let prev = null;
+  try { prev = JSON.parse(localStorage.getItem(API_DIAG_STORE()) || 'null'); } catch {}
+  const runId = ++_apiDiagRun;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'dlg-overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
+  const close = () => { _apiDiagRun++; overlay.remove(); };
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+
+  const rowsHtml = groups.map((g, gi) => `
+    <div class="api-diag-group">${_apiDiagEsc(g.title)}</div>
+    ${g.probes.map((p, pi) => `
+      <div class="api-diag-row" id="api-diag-${gi}-${pi}">
+        <span class="api-diag-label">${_apiDiagEsc(p.label)}</span>
+        <span class="api-diag-result"><span class="spinner" style="width:12px;height:12px;margin-left:0"></span></span>
+      </div>`).join('')}`).join('');
+
+  const dialog = document.createElement('div');
+  dialog.className = 'api-diag-dlg';
+  dialog.innerHTML = `
+    <button class="header-icon-btn" style="position:absolute;top:10px;right:10px" title="Fermer" id="api-diag-x">×</button>
+    <div style="font-size:16px;font-weight:600;margin-bottom:4px;padding-right:30px">Test de l'API EcoleDirecte</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:12px">
+      Version d'API envoyée : ${_apiDiagEsc(API_VERSION)}${getProjectVersion() ? ` · Mon EcoleDirecte ${_apiDiagEsc(getProjectVersion())}` : ''}<br>
+      ${prev ? `Comparé au test du ${_apiDiagEsc(_apiDiagDate(prev.date))} (version d'API ${_apiDiagEsc(prev.apiVersion)})` : 'Premier test sur ce compte : il servira de point de comparaison au suivant.'}
+    </div>
+    <div class="api-diag-list">${rowsHtml}</div>
+    <div id="api-diag-summary" style="font-size:13px;color:var(--text2);margin:12px 0">Test en cours…</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="api-diag-copy" class="btn" style="height:34px;font-size:13px;padding:0 14px" disabled>Copier le rapport</button>
+      <button id="api-diag-close" class="btn" style="height:34px;font-size:13px;padding:0 14px">Fermer</button>
+    </div>`;
+  overlay.appendChild(dialog);
+  document.body.appendChild(overlay);
+  dialog.querySelector('#api-diag-x').onclick = close;
+  dialog.querySelector('#api-diag-close').onclick = close;
+
+  const results = {};
+  const report = [];
+  const counts = { ok: 0, vide: 0, ko: 0, change: 0 };
+  // Une requête à la fois : pas de rafale vers EcoleDirecte, et les lignes se remplissent dans l'ordre
+  for (const [gi, g] of groups.entries()) {
+    report.push('', `[${g.title}]`);
+    for (const [pi, p] of g.probes.entries()) {
+      if (runId !== _apiDiagRun) return;
+      const r = await probeApi(p);
+      if (runId !== _apiDiagRun) return;
+      const key = `${g.id}|${p.label}`;
+      results[key] = { code: r.code, sig: r.shape.sig, text: r.shape.text };
+      counts[r.level]++;
+      const old = prev?.results?.[key];
+      const changed = old && (old.code !== r.code || old.sig !== r.shape.sig);
+      if (changed) counts.change++;
+      const codeTxt = r.code == null ? '—' : r.code;
+      const avant = changed ? `Avant : code ${old.code ?? '—'}${old.text ? ` — ${old.text}` : ''}` : '';
+      const cell = document.querySelector(`#api-diag-${gi}-${pi} .api-diag-result`);
+      if (cell) {
+        cell.innerHTML = `
+          <span class="api-diag-code ${r.level}">${_apiDiagEsc(codeTxt)}</span>
+          ${changed ? `<span class="api-diag-changed" title="${_apiDiagEsc(avant)}">changé</span>` : ''}
+          <span class="api-diag-detail" title="${_apiDiagEsc([r.message, r.shape.text, avant].filter(Boolean).join('\n'))}">${_apiDiagEsc(r.message || r.shape.text)}</span>
+          <span class="api-diag-ms">${r.ms} ms</span>`;
+      }
+      report.push(`${String(codeTxt).padEnd(4)} ${p.label}${r.message ? ` — ${r.message}` : ''}${r.shape.text ? ` [${r.shape.text}]` : ''}${changed ? `  (CHANGÉ — ${avant})` : ''}`);
+    }
+  }
+
+  const total = counts.ok + counts.vide + counts.ko;
+  const parts = [`${counts.ok} sur ${total} répondent normalement`];
+  if (counts.vide) parts.push(`${counts.vide} sans donnée (code 210)`);
+  if (counts.ko) parts.push(`${counts.ko} en erreur`);
+  if (prev) parts.push(counts.change ? `${counts.change} différent(s) du test précédent` : 'rien de changé depuis le test précédent');
+  const summary = parts.join(' · ');
+  const summaryEl = dialog.querySelector('#api-diag-summary');
+  summaryEl.textContent = summary;
+  if (counts.ko || counts.change) summaryEl.classList.add('api-diag-alert');
+
+  try { localStorage.setItem(API_DIAG_STORE(), JSON.stringify({ date: Date.now(), apiVersion: API_VERSION, results })); } catch {}
+
+  const header = `Test de l'API EcoleDirecte — ${_apiDiagDate(Date.now())} — version d'API ${API_VERSION}` +
+    (getProjectVersion() ? ` — Mon EcoleDirecte ${getProjectVersion()}` : '') +
+    (prev ? `\nComparé au test du ${_apiDiagDate(prev.date)} (version d'API ${prev.apiVersion})` : '');
+  const reportText = [header, summary, ...report].join('\n');
+  const copyBtn = dialog.querySelector('#api-diag-copy');
+  copyBtn.disabled = false;
+  copyBtn.onclick = async () => {
+    copyBtn.textContent = (await _copyText(reportText)) ? 'Copié ✓' : 'Copie impossible';
+    setTimeout(() => { copyBtn.textContent = 'Copier le rapport'; }, 2000);
+  };
+}
+
+async function _copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  // Repli hors contexte sécurisé (HTTP depuis une autre machine) : navigator.clipboard y est absent
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
 }
 
 async function forceRefresh(tab) {

@@ -103,6 +103,17 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Boutons de sélection avec état actif (fond `#1d4ed8`, texte blanc)
 - `_settingsOverlayEl` — référence globale vers l'overlay (pour fermeture depuis inline onclick)
 
+## Paramètres — « Tester l'API EcoleDirecte »
+- Bouton sous le choix de la page par défaut (`#settings-api-diag-btn`, `.btn` pleine largeur), désactivé sans session (`!token || sessionExpired`). Fait pour le jour où EcoleDirecte change (nouvelle version du 2026-12-23) : un clic au lieu d'ouvrir chaque onglet
+- `openApiDiagnostic()` ferme les Paramètres et ouvre `.api-diag-dlg` : une ligne par adresse, remplie au fil des réponses, **une requête à la fois** (pas de rafale vers EcoleDirecte). Fermer la fenêtre arrête le test (`_apiDiagRun`)
+- `apiDiagGroups()` : compte élève → un groupe (avec accueil, QCM, sondages, espaces, manuels, contacts) ; compte parent → « Compte parent » puis un groupe « Vue enfant : prénom » **par enfant** (mêmes adresses qu'en vue enfant, plus autorisations de sortie). **Lecture seule** : jamais `verbe=put/post/delete`, ni connexion, ni téléchargement, ni contenu d'un message (le lire le marque comme lu)
+- Requêtes écrites à part, pas via les fonctions des onglets : celles-ci perdent le message ou changent le 210 en liste vide, justement ce qu'on veut voir. **Une adresse changée dans un onglet est à changer aussi dans `apiDiagGroups()`**
+- `probeApi()` : pastille verte (200), orange (210 « aucune donnée » — module vide, ou version d'API trop ancienne si le module était rempli avant), rouge (autre code, erreur réseau, ou page HTML : « Réponse non JSON (HTTP …) » + extrait sans balises). À côté : message d'EcoleDirecte, sinon forme de `data` (clés triées, ou « tableau de N »), et durée
+- Comparaison : résultat mémorisé par compte (`localStorage` `ed_api_diag_{_currentAccountId}` : date, `API_VERSION`, code et clés par adresse). Au test suivant, « changé » (orange, l'ancien résultat en infobulle) si le code ou les clés de `data` diffèrent — pas le nombre d'éléments, qui change d'un jour à l'autre. Bilan en rouge s'il y a une erreur ou un changement
+- « Copier le rapport » : texte (versions, bilan, une ligne par adresse, sans les identifiants) à coller dans une conversation ; repli `execCommand('copy')` hors contexte sécurisé
+- ≤ 667px : durée masquée, message sur plusieurs lignes (pas d'infobulle au toucher)
+- Tests : `test/test-api.test.js` (adresses en lecture seule par type de compte, codes 200/210/erreur/HTML/réseau, une requête à la fois, mémorisation et « changé », arrêt à la fermeture). Vérifié à l'écran avec un faux EcoleDirecte (clair, sombre, 375 px) le 2026-12-18 ; **pas encore lancé sur le vrai EcoleDirecte**
+
 ## Mode hors-ligne / session expirée
 - `sessionExpired = true` quand le token est révoqué
 - Avant d'entrer en mode hors-ligne, `silentReauth(savedSession)` tente un re-login automatique
