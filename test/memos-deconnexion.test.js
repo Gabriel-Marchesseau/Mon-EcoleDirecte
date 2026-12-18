@@ -46,7 +46,7 @@ function page() {
     indexedDB: fakeIndexedDB(rows), window: { dispatchEvent() {} }, CustomEvent, console,
     localStorage: { removeItem() {} }, history: { replaceState() {} }, tabBadges: {},
     document: { body: { classList: { contains: () => false } }, getElementById: id => elements[id] ||= element(), querySelector: () => null, querySelectorAll: () => [] },
-    updateFreshnessLabel() {}, checkTabUpdates() {},
+    updateFreshnessLabel() {}, checkTabUpdates() {}, resetMsgSearch() {},
     sessionExpired: false, token: '', accountData: null, notesData: null, notesPeriod: null, _childEleveView: null,
     getEleveId: () => context.accountData?.id || '',
   });

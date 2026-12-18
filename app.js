@@ -717,6 +717,7 @@ function switchChildAccountView(eleveId, initialTab) {
     detailEl.innerHTML = `<span style="color:var(--text4);font-size:13px;text-align:center">Sélectionne un message<br>pour voir le contenu ici</span>`;
   }
   selectedMessageId = null;
+  resetMsgSearch();
   // Onglet actif au moment du changement de compte
   const activeTabEl = document.querySelector('.tab.active');
   const activeTabId = activeTabEl?.dataset?.tab || null;
@@ -1367,6 +1368,7 @@ function logout() {
   token = ''; accountData = null;
   notesData = null; notesPeriod = null;
   _childEleveView = null;
+  resetMsgSearch();
   const pbc = document.getElementById('notes-period-btns');
   if (pbc) pbc.innerHTML = '';
   const childBar = document.getElementById('child-account-bar');
@@ -1860,29 +1862,39 @@ function populateMsgAnneeSelect() {
 
 // Récupère les 4 dossiers de messages (reçus, envoyés, brouillons, archivés) d'une année
 // ('' = année en cours). Partagé par loadMessages() et checkTabUpdates().
-async function fetchMessagesData(eleveId, annee) {
-  if (sessionExpired) throw new Error('Session expirée');
+// Un dossier de messages (type = received | sent | draft | archived). `query` non vide : recherche faite par
+// EcoleDirecte dans l'objet ET le contenu des messages de ce dossier (comme le champ de recherche de l'appli officielle).
+async function fetchMessagesFolder(eleveId, annee, type, query = '') {
   const _acc = accountData?.accounts ? accountData.accounts[0] : accountData;
   const _msgBase = (_childEleveView || _acc?.typeCompte === 'E') ? `/v3/eleves/${eleveId}/messages.awp` : `/v3/familles/${eleveId}/messages.awp`;
-  const fetchTab = async type => {
-    const resp = await fetch(`${getProxy()}${_msgBase}?force=false&typeRecuperation=${type}&idClasseur=0&orderBy=date&order=desc&query=&onlyRead=&page=0&itemsPerPage=100&getAll=0&verbe=get&v=${API_VERSION}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
-      body: `data=${encodeURIComponent(JSON.stringify({ anneeMessages: annee }))}`
-    });
-    return resp.json();
-  };
-  const [dataReceived, dataSent, dataDraft, dataArchived] = await Promise.all([
-    fetchTab('received'), fetchTab('sent'), fetchTab('draft'), fetchTab('archived')
-  ]);
+  const resp = await fetch(`${getProxy()}${_msgBase}?force=false&typeRecuperation=${type}&idClasseur=0&orderBy=date&order=desc&query=${encodeURIComponent(query)}&onlyRead=&page=0&itemsPerPage=100&getAll=0&verbe=get&v=${API_VERSION}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Token': token, 'X-ApisVer': API_VERSION },
+    body: `data=${encodeURIComponent(JSON.stringify({ anneeMessages: annee }))}`
+  });
+  return resp.json();
+}
+
+// Liste d'un dossier dans une réponse de messages.awp (brouillons et archivés reviennent parfois sous `received`)
+function msgFolderList(d, type) {
+  const m = d?.data?.messages;
+  if (type === 'received' || type === 'sent') return m?.[type] || [];
+  return m?.[type] || m?.received || [];
+}
+
+async function fetchMessagesData(eleveId, annee) {
+  if (sessionExpired) throw new Error('Session expirée');
+  const [dataReceived, dataSent, dataDraft, dataArchived] = await Promise.all(
+    ['received', 'sent', 'draft', 'archived'].map(type => fetchMessagesFolder(eleveId, annee, type))
+  );
   // Si la réponse principale (Reçus) est non-200, c'est une erreur de session → lever une exception
   // pour ne pas cacher de données vides qui masqueraient les vrais messages au chargement suivant
   if (dataReceived.code !== 200) throw new Error(dataReceived.message || `Session expirée (code ${dataReceived.code})`);
   return {
-    received: dataReceived.data?.messages?.received || [],
-    sent:     dataSent.code === 200     ? (dataSent.data?.messages?.sent || [])         : [],
-    draft:    dataDraft.code === 200    ? (dataDraft.data?.messages?.draft || dataDraft.data?.messages?.received || []) : [],
-    archived: dataArchived.code === 200 ? (dataArchived.data?.messages?.archived || dataArchived.data?.messages?.received || []) : [],
+    received: msgFolderList(dataReceived, 'received'),
+    sent:     dataSent.code === 200     ? msgFolderList(dataSent, 'sent')         : [],
+    draft:    dataDraft.code === 200    ? msgFolderList(dataDraft, 'draft')       : [],
+    archived: dataArchived.code === 200 ? msgFolderList(dataArchived, 'archived') : [],
   };
 }
 
@@ -1898,6 +1910,8 @@ async function loadMessages() {
   const cacheKey = `messages:${eleveId}:${annee}`;
 
   const fetchBoth = () => fetchMessagesData(eleveId, annee);
+  // Liste relue (rafraîchissement, autre année, message envoyé) : la recherche en cours sera refaite
+  _msgSearch = { key: '', status: '', results: [] };
 
   const applyMessages = ({ received = [], sent = [], draft = [], archived = [] }) => {
     msgCounts = { received: received.length, sent: sent.length, draft: draft.length, archived: archived.length };
@@ -1905,6 +1919,7 @@ async function loadMessages() {
     msgData = { messages: { received, sent, draft, archived } };
     document.getElementById('messages-result').innerHTML = renderMessages(msgData);
     applyMessageSelection();
+    runMsgServerSearch();
     document.getElementById('spin-messages').style.display = 'none';
     updateFreshnessLabel('messages', Date.now());
     if (getCorrespondancesEleveId()) {
@@ -5653,6 +5668,9 @@ function switchMsgTab(tab) {
   document.querySelectorAll('#panel-messages .sub-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   const _msgBar = document.querySelector('#panel-messages .sub-tabs');
   _initSubTabsOverflow(_msgBar); _scrollSubTabActive(_msgBar);
+  // La recherche ne porte que sur les messages (pas sur le carnet de correspondance)
+  const searchInput = document.getElementById('msg-search');
+  if (searchInput) searchInput.style.display = tab === 'correspondance' ? 'none' : '';
   if (tab === 'correspondance') {
     const detailEl = document.getElementById('message-detail-panel');
     if (detailEl) {
@@ -5679,6 +5697,7 @@ function switchMsgTab(tab) {
     }
     if (listEl) listEl.innerHTML = renderMsgList();
   }
+  runMsgServerSearch(); // recherche en cours : refaite dans le nouveau dossier
 }
 
 let _correspondancesCache = [];
@@ -5903,40 +5922,179 @@ async function downloadCorrespondancePj(urlEnc, nameEnc) {
 function toggleMsgUnread(btn) {
   msgUnreadOnly = !msgUnreadOnly;
   btn.setAttribute('aria-pressed', msgUnreadOnly ? 'true' : 'false');
+  refreshMsgList();
+}
+
+// Réaffiche la liste du dossier actif (filtres et recherche compris), sans toucher aux sous-onglets
+function refreshMsgList() {
   const result = document.getElementById('messages-result');
-  if (result) result.innerHTML = renderMsgList();
+  if (!result || msgActiveTab === 'correspondance') return;
+  const listEl = document.getElementById('msg-list');
+  if (listEl) listEl.innerHTML = renderMsgList();
+  else result.innerHTML = `<div id="msg-list">${renderMsgList()}</div>`;
   applyMessageSelection();
 }
+
+// ── Recherche dans les messages ──────────────────────────────────
+// Deux temps : filtre local immédiat (objet, expéditeur, destinataires) sur la liste chargée, puis, après
+// MSG_SEARCH_DELAY_MS sans frappe, la recherche d'EcoleDirecte (`query=`), qui couvre aussi le CONTENU et les
+// messages au-delà des 100 chargés. Les deux résultats sont réunis, sans doublon. Rien n'est mis en cache.
+const MSG_SEARCH_DELAY_MS = 400;
+const MSG_SEARCH_MIN_LEN = 2;
+let msgSearchQuery = '';
+// key = [élève, dossier, année, texte] de la recherche serveur en cours ou finie ; une réponse dont la clé
+// n'est plus celle-ci est périmée et ignorée. status : '' | loading | done | error | offline
+let _msgSearch = { key: '', status: '', results: [] };
+let _msgSearchTimer = null;
+
+// Minuscules, sans accents : « Béranger » et « beranger » se trouvent l'un l'autre
+function normalizeSearchText(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function _msgPersonName(p) {
+  return p ? [p.civilite, p.prenom, p.nom].filter(Boolean).join(' ') : '';
+}
+
+function msgMatchesLocal(m, qNorm) {
+  return [decodeHtmlEntities(m.subject || ''), _msgPersonName(m.from), ...(m.to || []).map(_msgPersonName)]
+    .some(t => normalizeSearchText(t).includes(qNorm));
+}
+
+// Texte brut → HTML échappé, chaque occurrence de qNorm (déjà normalisé) entourée d'un <mark>
+function highlightSearch(text, qNorm) {
+  text = String(text ?? '');
+  const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  if (!qNorm) return esc(text);
+  // norm[k] vient du caractère d'origine qui commence à map[k] (un « é » donne un seul « e »)
+  let norm = '';
+  const map = [];
+  let i = 0;
+  for (const ch of text) {
+    const n = normalizeSearchText(ch);
+    for (let k = 0; k < n.length; k++) map.push(i);
+    norm += n;
+    i += ch.length;
+  }
+  map.push(text.length);
+  let html = '', last = 0, p = norm.indexOf(qNorm);
+  while (p !== -1) {
+    const start = map[p], end = map[p + qNorm.length];
+    if (start >= last) { html += esc(text.slice(last, start)) + `<mark class="msg-search-hit">${esc(text.slice(start, end))}</mark>`; last = end; }
+    p = norm.indexOf(qNorm, p + qNorm.length);
+  }
+  return html + esc(text.slice(last));
+}
+
+function onMsgSearchInput(value) {
+  msgSearchQuery = String(value || '').trim();
+  clearTimeout(_msgSearchTimer);
+  refreshMsgList();
+  if (msgSearchQuery.length >= MSG_SEARCH_MIN_LEN) _msgSearchTimer = setTimeout(runMsgServerSearch, MSG_SEARCH_DELAY_MS);
+}
+
+// Recherche d'EcoleDirecte dans le dossier affiché ; sans effet si la même recherche est déjà faite ou en cours
+async function runMsgServerSearch() {
+  const q = msgSearchQuery, tab = msgActiveTab;
+  if (q.length < MSG_SEARCH_MIN_LEN || tab === 'correspondance' || !msgData) return;
+  const eleveId = _childEleveView?.id || getEleveId();
+  const annee = document.getElementById('msg-annee')?.value || '';
+  const key = JSON.stringify([eleveId, tab, annee, q]);
+  if (_msgSearch.key === key && _msgSearch.status !== 'error') return;
+  if (sessionExpired || !token) {
+    _msgSearch = { key, status: 'offline', results: [] };
+    refreshMsgList();
+    return;
+  }
+  _msgSearch = { key, status: 'loading', results: [] };
+  refreshMsgList();
+  let next;
+  try {
+    const d = await fetchMessagesFolder(eleveId, annee, tab, q);
+    if (d.code !== 200) throw new Error(d.message ? `${d.message} (code ${d.code})` : `code ${d.code}`);
+    const results = msgFolderList(d, tab);
+    // Un message trouvé hors des 100 chargés doit pouvoir s'ouvrir (openMessageDialog lit cachedMessages)
+    results.forEach(m => { if (!cachedMessages[m.id]) cachedMessages[m.id] = m; });
+    next = { key, status: 'done', results };
+  } catch (e) {
+    next = { key, status: 'error', results: [], error: e.message };
+  }
+  if (_msgSearch.key !== key) return; // réponse périmée : on a tapé autre chose, changé de dossier ou d'année
+  _msgSearch = next;
+  refreshMsgList();
+}
+
+// Déconnexion, changement d'enfant : champ et résultats vidés
+function resetMsgSearch() {
+  clearTimeout(_msgSearchTimer);
+  msgSearchQuery = '';
+  _msgSearch = { key: '', status: '', results: [] };
+  const input = document.getElementById('msg-search');
+  if (input) input.value = '';
+}
+
+// Messages du dossier actif correspondant à la recherche : filtre local ∪ résultats d'EcoleDirecte
+function _msgSearchList(list, qNorm) {
+  const byId = new Map();
+  list.filter(m => msgMatchesLocal(m, qNorm)).forEach(m => byId.set(m.id, m));
+  if (_msgSearch.status === 'done') {
+    const [, tab, , q] = JSON.parse(_msgSearch.key);
+    if (tab === msgActiveTab && q === msgSearchQuery)
+      _msgSearch.results.forEach(m => { if (!byId.has(m.id)) byId.set(m.id, cachedMessages[m.id] || m); });
+  }
+  return [...byId.values()];
+}
+
+function _msgSearchStatusHtml(count) {
+  if (msgSearchQuery.length < MSG_SEARCH_MIN_LEN) return '';
+  const s = _msgSearch.status;
+  if (s === 'loading') return `<div class="msg-search-status"><span class="spinner"></span>Recherche dans le contenu des messages…</div>`;
+  if (s === 'offline') return `<div class="msg-search-status">Hors ligne : recherche dans l'objet et les noms seulement</div>`;
+  if (s === 'error') return `<div class="msg-search-status error">Recherche dans le contenu impossible : ${highlightSearch(_msgSearch.error, '')}</div>`;
+  if (s === 'done' && count) return `<div class="msg-search-status">${count} message${count > 1 ? 's' : ''} trouvé${count > 1 ? 's' : ''}</div>`;
+  return '';
+}
+// ── fin de la recherche dans les messages ────────────────────────
 
 function renderMsgList() {
   if (!msgData) return '';
   let list = msgData.messages?.[msgActiveTab] || [];
+  const qNorm = normalizeSearchText(msgSearchQuery);
 
+  if (qNorm) list = _msgSearchList(list, qNorm);
   if (msgUnreadOnly) list = list.filter(m => !m.read);
 
   // Tri du plus récent au plus ancien
-  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date));
+  const sorted = [...list].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const status = qNorm ? _msgSearchStatusHtml(sorted.length) : '';
 
-  if (!sorted.length) return `<p style="color:var(--text3);font-size:14px;padding:8px 0">Aucun message.</p>`;
+  if (!sorted.length) {
+    if (!qNorm) return `<p style="color:var(--text3);font-size:14px;padding:8px 0">Aucun message.</p>`;
+    if (_msgSearch.status === 'loading') return status;
+    return status + `<p style="color:var(--text3);font-size:14px;padding:8px 0">Aucun message ne contient « ${highlightSearch(msgSearchQuery, '')} ».</p>`;
+  }
 
-  return sorted.map(m => {
+  return status + sorted.map(m => {
     const direction = (msgActiveTab === 'sent' || msgActiveTab === 'draft') ? 'sent' : 'received';
     const isUnread = !m.read;
     const weight = isUnread ? '700' : '400';
     const dot = isUnread
       ? `<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:#1d4ed8;margin-right:6px;flex-shrink:0;margin-top:3px"></span>`
       : `<span style="display:inline-block;width:6px;margin-right:6px;flex-shrink:0"></span>`;
-    const contact = direction === 'received'
-      ? (m.from ? `${m.from.civilite} ${m.from.nom}`.trim() : '?')
-      : (m.to?.[0] ? `${m.to[0].civilite} ${m.to[0].nom}`.trim() : '?');
+    // En recherche, le destinataire affiché est celui qui correspond (s'il y en a un), pas forcément le premier
+    const person = direction === 'received' ? m.from
+      : (qNorm && m.to?.find(t => normalizeSearchText(_msgPersonName(t)).includes(qNorm))) || m.to?.[0];
+    const contactText = person ? `${person.civilite} ${person.nom}`.trim() : '?';
+    const contact = qNorm ? highlightSearch(contactText, qNorm) : contactText;
     const contactLabel = direction === 'received' ? `De : ${contact}` : `À : ${contact}`;
+    const subject = qNorm ? highlightSearch(decodeHtmlEntities(m.subject || ''), qNorm) : m.subject;
     const attach = m.files?.length ? `<span class="pj-badge" style="font-size:11px;background:#eff6ff;color:#1d4ed8;padding:2px 8px;border-radius:10px;font-weight:500;margin-left:6px;white-space:nowrap">📎 ${m.files.length}</span>` : '';
     return `<div data-message-id="${m.id}" onclick="openMessageDialog(${m.id})" style="display:flex;align-items:flex-start;padding:7px 4px;border-bottom:1px solid var(--border2);font-size:14px;cursor:pointer;border-radius:4px" onmouseover="if(${m.id}!==selectedMessageId)this.style.background='var(--bg3)'" onmouseout="if(${m.id}!==selectedMessageId)this.style.background='transparent'">
       ${dot}
       <div style="flex:1;min-width:0">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-          <span style="font-weight:${weight};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${m.subject}${attach}</span>
-          <span style="color:var(--text4);flex-shrink:0;font-size:14px">${m.date.substring(0,10)}</span>
+          <span style="font-weight:${weight};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${subject}${attach}</span>
+          <span style="color:var(--text4);flex-shrink:0;font-size:14px">${String(m.date || '').substring(0,10)}</span>
         </div>
         <div style="color:var(--text3);margin-top:1px">${contactLabel}</div>
       </div>
