@@ -131,7 +131,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Ligne d'état `.msg-search-status` au-dessus de la liste : chargement, nombre trouvé, hors ligne (filtre local seul), erreur (message d'EcoleDirecte). Texte trouvé surligné par `highlightSearch()` (`mark.msg-search-hit`, jaune ; dark `#854d0e`), qui échappe le HTML ; sans recherche, l'objet reste affiché tel qu'avant
 - En recherche, la ligne « À : » montre le destinataire qui correspond, pas forcément le premier
 - `refreshMsgList()` réaffiche la liste du dossier actif (filtres + recherche) en gardant le conteneur `#msg-list`
-- Rien n'est mis en cache IndexedDB. Tests : `test/recherche-messages.test.js`
+- Rien n'est mis en cache IndexedDB. Tests : `test/recherche-messages.test.js` ; vérifié par Martial sur le vrai EcoleDirecte le 2026-12-18, par la VM (version 2026.12.18), avec son compte parent : ses propres messages et ceux des enfants en vue enfant (adresse `/v3/eleves/`). Pas encore essayé : un compte élève connecté directement
 
 ## Sélecteur compte enfant (compte parent)
 - `#child-account-bar` avec `#child-account-selector` — visible uniquement sur compte parent
