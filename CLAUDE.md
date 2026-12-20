@@ -236,9 +236,9 @@ But : sur Android (Termux, HTTP sur `localhost:3131` via `HTTP_MODE=1`), le prox
 
 ---
 
-## Serveur commun sur la VM de la Freebox (`deploiement/vm/`, branche `essai-vm-freebox`)
+## Serveur commun sur la VM de la Freebox (`deploiement/vm/`)
 
-But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELCloud** (son `CLAUDE.md`, « Essai sur une VM de la Freebox Ultra »), en plus des installations existantes. **Branche non fusionnée pendant l'essai**. Marche à suivre et retour en arrière : `deploiement/vm/README.md`. **Installé sur la VM le 2026-12-14** (192.168.1.38, version 2026.12.14).
+But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELCloud** (son `CLAUDE.md`, « Essai sur une VM de la Freebox Ultra »), en plus des installations existantes. Développé sur la branche `essai-vm-freebox`, **fusionnée dans `main` le 2026-12-20** (essai jugé concluant, bilan dans le `CLAUDE.md` de Mon MELCloud) ; la famille utilise la VM depuis le 2026-12-16. Marche à suivre et retour en arrière : `deploiement/vm/README.md`. **Installé sur la VM le 2026-12-14** (192.168.1.38, version 2026.12.14).
 
 - **`MED_SHARED=1` active tout** ; absente (PC, téléphones), le proxy garde son fonctionnement local : `127.0.0.1`, une seule session, CORS `*`, arrêt depuis l'interface. Seuls changements communs : appel abandonné après 30 s sans donnée (`UPSTREAM_TIMEOUT_MS`, 502), adresse illisible (`//`) refusée en 400 au lieu d'arrêter le proxy, plus de jeton ni de ticket CAS dans le journal.
 - **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Rien n'est enregistré côté serveur : session et mémos restent dans le navigateur.
