@@ -12,6 +12,10 @@ const crypto = require('crypto');
 
 const DEBUG     = process.env.DEBUG === '1';
 const HTTP_MODE = process.env.HTTP_MODE === '1';
+// Serveur commun à plusieurs personnes (VM de la Freebox, cf. deploiement/vm/README.md) : écoute sur
+// le réseau en HTTPS seulement, une session EcoleDirecte par navigateur, ni CORS ni arrêt à distance.
+// Absente (PC, téléphones) : proxy local pour une seule personne, sur 127.0.0.1.
+const SHARED = process.env.MED_SHARED === '1';
 const CYAN   = s => DEBUG ? `[36m${s}[0m` : s;
 const GREEN  = s => DEBUG ? `[32m${s}[0m` : s;
 const RED    = s => DEBUG ? `[31m${s}[0m` : s;
@@ -49,18 +53,66 @@ const MIME = {
 const PORT        = 3131;
 const API_HOST    = 'api.ecoledirecte.com';
 const API_VERSION = '4.104.8';
+const LISTEN_HOST = SHARED ? '0.0.0.0' : '127.0.0.1';
+// Sans donnée reçue pendant ce délai, un appel est abandonné (sinon l'écran attendrait sans fin).
+const UPSTREAM_TIMEOUT_MS = 30000;
+// Pièce jointe envoyée (jusqu'à 100 Mo) : EcoleDirecte peut mettre longtemps à répondre une fois le fichier reçu.
+const UPLOAD_TIMEOUT_MS   = 300000;
+const USER_AGENT  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36';
+
+// Les mots de passe EcoleDirecte passent par le proxy : jamais en clair sur le réseau.
+if (SHARED && HTTP_MODE) {
+  console.error('❌  MED_SHARED et HTTP_MODE sont incompatibles : le serveur commun exige HTTPS.');
+  process.exit(1);
+}
 
 let sslOptions;
 if (!HTTP_MODE) {
   try {
-    sslOptions = { key: fs.readFileSync('key.pem'), cert: fs.readFileSync('cert.pem') };
+    sslOptions = {
+      key:  fs.readFileSync(process.env.MED_TLS_KEY  || 'key.pem'),
+      cert: fs.readFileSync(process.env.MED_TLS_CERT || 'cert.pem'),
+    };
   } catch {
     console.error('❌  Certificat introuvable. Lance : node generate-cert.js');
     process.exit(1);
   }
 }
 
-let session = { cookies: {}, gtk: '' };
+// ── Sessions EcoleDirecte (cookies + GTK) ──────────────────────────────────
+// Proxy local : une seule session. Serveur commun : une par navigateur, reconnue par un cookie, sinon
+// la connexion d'une personne remplacerait les cookies et le GTK d'une autre. En mémoire seulement :
+// après un redémarrage, le navigateur garde son cookie et sa session est refaite au premier appel.
+const newSession = () => ({ cookies: {}, gtk: '', ready: null, lastUsed: 0 });
+const localSession = newSession();
+const sessions = new Map(); // de la moins à la plus récemment utilisée
+const SESSION_IDLE_MS = 12 * 3600 * 1000;
+const SESSION_MAX = 200;
+// Préfixe __Host- : un autre site du même nom de domaine (melcloud.…) ne peut pas imposer ce cookie.
+const SESSION_COOKIE = '__Host-med_sid';
+const SESSION_COOKIE_RE = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([0-9a-f]{32})(?:;|$)`);
+
+function sessionId(req, res) {
+  const known = SESSION_COOKIE_RE.exec(req.headers.cookie || '');
+  if (known) return known[1];
+  const id = crypto.randomBytes(16).toString('hex');
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`);
+  return id;
+}
+
+function sessionFor(req, res) {
+  if (!SHARED) return localSession;
+  const id = sessionId(req, res);
+  const session = sessions.get(id) || newSession();
+  session.lastUsed = Date.now();
+  sessions.delete(id);
+  sessions.set(id, session);
+  for (const [oldId, old] of sessions) {
+    if (sessions.size <= SESSION_MAX && Date.now() - old.lastUsed < SESSION_IDLE_MS) break;
+    sessions.delete(oldId);
+  }
+  return session;
+}
 
 function parseCookies(setCookieHeaders) {
   const jar = {};
@@ -76,50 +128,76 @@ function cookieHeader(jar) {
   return Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
-function apiRequest(method, path, body, extraHeaders) {
+function httpsRequest(options, body) {
   return new Promise((resolve, reject) => {
-    const cookieStr = cookieHeader(session.cookies);
-    const isPJ = path.includes('/pj/');
-    const headers = {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent':   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
-      'Accept':       isPJ ? '*/*' : 'application/json, text/plain, */*',
-      'Referer':      'https://www.ecoledirecte.com/',
-      'Origin':       'https://www.ecoledirecte.com',
-      'X-ApisVer':    API_VERSION,
-      ...(session.gtk ? { 'X-Gtk': session.gtk } : {}),
-      ...(cookieStr   ? { 'Cookie': cookieStr }  : {}),
-      ...(extraHeaders || {}),
-      ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}),
-    };
-
-    const req = https.request({ hostname: API_HOST, port: 443, path, method, headers }, res => {
-      const newCookies = parseCookies(res.headers['set-cookie']);
-      Object.assign(session.cookies, newCookies);
-      if (newCookies['GTK']) session.gtk = newCookies['GTK'];
-
+    const req = https.request({ port: 443, ...options }, res => {
       const chunks = [];
-      res.on('data', chunk => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
-      res.on('end', () => {
-        const buffer = Buffer.concat(chunks);
-        const contentType = res.headers['content-type'] || '';
-        // Pour les pièces jointes ou réponses non-JSON, transmettre le buffer brut
-        const isBinary = path.includes('/pj/') || path.includes('telechargement') || path.includes('/wopi/') || (!contentType.includes('json') && !contentType.includes('text'));
-        resolve({ status: res.statusCode, headers: res.headers, body: isBinary ? buffer : buffer.toString('utf8'), isBinary });
-      });
+      res.on('data', chunk => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, buffer: Buffer.concat(chunks) }));
+      res.on('error', reject);
     });
+    const timeoutMs = Buffer.isBuffer(body) ? UPLOAD_TIMEOUT_MS : UPSTREAM_TIMEOUT_MS; // Buffer : pièce jointe
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`${options.hostname} ne répond pas (délai dépassé)`)));
     req.on('error', reject);
     if (body) req.write(body);
     req.end();
   });
 }
 
-async function initSession() {
+async function apiRequest(session, method, path, body, extraHeaders) {
+  const cookieStr = cookieHeader(session.cookies);
+  const isPJ = path.includes('/pj/');
+  const headers = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent':   USER_AGENT,
+    'Accept':       isPJ ? '*/*' : 'application/json, text/plain, */*',
+    'Referer':      'https://www.ecoledirecte.com/',
+    'Origin':       'https://www.ecoledirecte.com',
+    'X-ApisVer':    API_VERSION,
+    ...(session.gtk ? { 'X-Gtk': session.gtk } : {}),
+    ...(cookieStr   ? { 'Cookie': cookieStr }  : {}),
+    ...(extraHeaders || {}),
+    ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}),
+  };
+
+  const res = await httpsRequest({ hostname: API_HOST, path, method, headers }, body);
+  const newCookies = parseCookies(res.headers['set-cookie']);
+  Object.assign(session.cookies, newCookies);
+  if (newCookies['GTK']) session.gtk = newCookies['GTK'];
+
+  const contentType = res.headers['content-type'] || '';
+  // Pour les pièces jointes ou réponses non-JSON, transmettre le buffer brut
+  const isBinary = path.includes('/pj/') || path.includes('telechargement') || path.includes('/wopi/') || (!contentType.includes('json') && !contentType.includes('text'));
+  return { status: res.status, headers: res.headers, body: isBinary ? res.buffer : res.buffer.toString('utf8'), isBinary };
+}
+
+async function initSession(session) {
   log(CYAN('  → Init session (GET gtk)...'));
-  session = { cookies: {}, gtk: '' };
-  await apiRequest('GET', `/v3/login.awp?gtk=1&v=${API_VERSION}`, null);
+  session.cookies = {};
+  session.gtk = '';
+  await apiRequest(session, 'GET', `/v3/login.awp?gtk=1&v=${API_VERSION}`, null);
   log(GREEN(`  → GTK: ${session.gtk ? session.gtk.substring(0, 20) + '...' : 'VIDE'}`));
   log(GRAY(`  → Cookies: ${Object.keys(session.cookies).join(', ')}`));
+}
+
+// Première requête d'un navigateur qui garde un jeton valide : il lui faut un GTK sans passer par la
+// connexion (le proxy local l'obtient à son démarrage). Promesse partagée entre requêtes simultanées.
+function ensureSession(session) {
+  session.ready ||= initSession(session).catch(() => { session.ready = null; });
+  return session.ready;
+}
+
+// Adresse de la connexion, jamais un en-tête (l'appelant le choisirait). Ne pas mettre de proxy inverse
+// sur la même machine sans revoir ce point : tout semblerait venir d'elle.
+const isLocalRequest = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+
+// Serveur commun : le manifest se désigne sous l'adresse utilisée et non localhost, sinon « Application
+// déjà installée » n'y serait jamais détecté.
+function sharedManifest(content, host = '') {
+  if (!/^[\w.-]+(?::\d+)?$/.test(host)) return content;
+  const manifest = JSON.parse(content);
+  manifest.related_applications = [{ platform: 'webapp', url: `https://${host}/manifest.webmanifest` }];
+  return JSON.stringify(manifest, null, 2);
 }
 
 const server = HTTP_MODE
@@ -127,14 +205,19 @@ const server = HTTP_MODE
   : https.createServer(sslOptions);
 
 server.on('request', async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Access-Control-Expose-Headers', '*');
+  // L'interface appelle toujours sa propre origine. Serveur commun : aucun autre site n'a à l'utiliser.
+  if (!SHARED) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    res.setHeader('Access-Control-Expose-Headers', '*');
+  }
 
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
-  const parsedUrl = new URL(req.url, 'https://localhost');
+  let parsedUrl;
+  try { parsedUrl = new URL(req.url, 'https://localhost'); }
+  catch { res.writeHead(400); res.end(); return; } // ex. « // » : sans ce garde, le proxy s'arrêtait
   const targetPath = parsedUrl.pathname + (parsedUrl.search || '');
 
   // Endpoint CAS redirect — suit la redirection authentifiée et renvoie l'URL finale
@@ -143,68 +226,65 @@ server.on('request', async (req, res) => {
     if (!casUrl) { res.writeHead(400); res.end(JSON.stringify({ error: 'missing url' })); return; }
     try {
       const parsed = new URL(casUrl);
+      // Le jeton de session part avec la requête : le serveur commun ne l'envoie qu'à EcoleDirecte.
+      if (SHARED && (parsed.protocol !== 'https:' || !/(^|\.)ecoledirecte\.com$/.test(parsed.hostname))) {
+        logAlways(`[CAS] Refusé, hors ecoledirecte.com : ${parsed.hostname}`);
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'domaine non autorisé' })); // l'interface ouvre alors l'adresse telle quelle
+        return;
+      }
+      const session = sessionFor(req, res);
       const extraHeaders = {};
       if (req.headers['x-token'])   extraHeaders['X-Token']   = req.headers['x-token'];
       if (req.headers['2fa-token']) extraHeaders['2fa-token'] = req.headers['2fa-token'];
       if (req.headers['x-gtk'])     extraHeaders['X-Gtk']     = req.headers['x-gtk'];
-      const casResult = await new Promise((resolve, reject) => {
-        const cookieStr = cookieHeader(session.cookies);
-        const headers = {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36',
-          'Accept': 'text/html,*/*',
-          'Referer': 'https://www.ecoledirecte.com/',
-          'Origin':  'https://www.ecoledirecte.com',
-          'X-ApisVer': API_VERSION,
-          ...(session.gtk  ? { 'X-Gtk': session.gtk } : {}),
-          ...(cookieStr    ? { 'Cookie': cookieStr }  : {}),
-          ...extraHeaders,
-        };
-        // Ajouter le token comme paramètre URL (certains endpoints CAS ignorent le header)
-        const tokenVal = extraHeaders['X-Token'] || '';
-        const sep = parsed.search ? '&' : '?';
-        const casPath = parsed.pathname + parsed.search + (tokenVal ? `${sep}token=${encodeURIComponent(tokenVal)}` : '');
-        const casBody = 'data={}';
-        headers['Content-Type'] = 'application/x-www-form-urlencoded';
-        headers['Content-Length'] = Buffer.byteLength(casBody);
-        logAlways(`[CAS] POST ${parsed.hostname}${casPath}`);
-        logAlways(`[CAS] Headers envoyés: X-Token=${(extraHeaders['X-Token']||'').substring(0,20)}... X-Gtk=${(headers['X-Gtk']||'').substring(0,20)}... Cookie=${cookieStr.substring(0,60)}...`);
-        const r = https.request({ hostname: parsed.hostname, port: parsed.port || 443, path: casPath, method: 'POST', headers }, res2 => {
-          const newCookies = parseCookies(res2.headers['set-cookie']);
-          Object.assign(session.cookies, newCookies);
-          const location = res2.headers['location'] || '';
-          const chunks = [];
-          res2.on('data', c => chunks.push(c));
-          res2.on('end', () => {
-            const body = Buffer.concat(chunks).toString('utf8');
-            logAlways(`[CAS] Status: ${res2.statusCode} | Location: ${location || '(aucune)'}`);
-            logAlways(`[CAS] Body: ${body.substring(0, 500)}`);
-            // Page HTML de redirection → extraire l'URL cible
-            let htmlRedirect = '';
-            if (!location && body.includes('<html')) {
-              // <meta http-equiv="refresh" content="0;url=...">
-              const metaMatch = body.match(/meta[^>]+refresh[^>]+content=["'][^;]*;url=([^"']+)/i);
-              if (metaMatch) { htmlRedirect = metaMatch[1]; logAlways(`[CAS] meta refresh → ${htmlRedirect}`); }
-              // window.location = "..." ou window.location.href = "..."
-              if (!htmlRedirect) {
-                const jsMatch = body.match(/window\.location(?:\.href)?\s*=\s*["']([^"']+)/i);
-                if (jsMatch) { htmlRedirect = jsMatch[1]; logAlways(`[CAS] window.location → ${htmlRedirect}`); }
-              }
-              // <a href="..."> (fallback)
-              if (!htmlRedirect) {
-                const aMatch = body.match(/<a[^>]+href=["']([^"']+)/i);
-                if (aMatch) { htmlRedirect = aMatch[1]; logAlways(`[CAS] <a href> → ${htmlRedirect}`); }
-              }
-            }
-            resolve({ status: res2.statusCode, location: location || htmlRedirect });
-          });
-        });
-        r.on('error', reject);
-        r.write(casBody);
-        r.end();
-      });
+      const cookieStr = cookieHeader(session.cookies);
+      const casBody = 'data={}';
+      const headers = {
+        'User-Agent': USER_AGENT,
+        'Accept': 'text/html,*/*',
+        'Referer': 'https://www.ecoledirecte.com/',
+        'Origin':  'https://www.ecoledirecte.com',
+        'X-ApisVer': API_VERSION,
+        ...(session.gtk  ? { 'X-Gtk': session.gtk } : {}),
+        ...(cookieStr    ? { 'Cookie': cookieStr }  : {}),
+        ...extraHeaders,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(casBody),
+      };
+      // Ajouter le token comme paramètre URL (certains endpoints CAS ignorent le header)
+      const tokenVal = extraHeaders['X-Token'] || '';
+      const sep = parsed.search ? '&' : '?';
+      const casPath = parsed.pathname + parsed.search + (tokenVal ? `${sep}token=${encodeURIComponent(tokenVal)}` : '');
+      // Ni jeton, ni cookie, ni ticket dans le journal (conservé sur disque par un serveur permanent)
+      logAlways(`[CAS] POST ${parsed.hostname}${parsed.pathname}`);
+      const casRes = await httpsRequest({ hostname: parsed.hostname, port: parsed.port || 443, path: casPath, method: 'POST', headers }, casBody);
+      Object.assign(session.cookies, parseCookies(casRes.headers['set-cookie']));
+      const location = casRes.headers['location'] || '';
+      const body = casRes.buffer.toString('utf8');
+      logAlways(`[CAS] Status: ${casRes.status}`);
+      log(`[CAS] Location: ${location || '(aucune)'}`);
+      log(`[CAS] Body: ${body.substring(0, 500)}`);
+      // Page HTML de redirection → extraire l'URL cible
+      let htmlRedirect = '';
+      if (!location && body.includes('<html')) {
+        // <meta http-equiv="refresh" content="0;url=...">
+        const metaMatch = body.match(/meta[^>]+refresh[^>]+content=["'][^;]*;url=([^"']+)/i);
+        if (metaMatch) { htmlRedirect = metaMatch[1]; log(`[CAS] meta refresh → ${htmlRedirect}`); }
+        // window.location = "..." ou window.location.href = "..."
+        if (!htmlRedirect) {
+          const jsMatch = body.match(/window\.location(?:\.href)?\s*=\s*["']([^"']+)/i);
+          if (jsMatch) { htmlRedirect = jsMatch[1]; log(`[CAS] window.location → ${htmlRedirect}`); }
+        }
+        // <a href="..."> (fallback)
+        if (!htmlRedirect) {
+          const aMatch = body.match(/<a[^>]+href=["']([^"']+)/i);
+          if (aMatch) { htmlRedirect = aMatch[1]; log(`[CAS] <a href> → ${htmlRedirect}`); }
+        }
+      }
       // 302 → renvoyer l'URL de redirection (URL finale avec ticket CAS)
-      const finalUrl = casResult.location || casUrl;
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      const finalUrl = location || htmlRedirect || casUrl;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ url: finalUrl }));
     } catch(e) {
       res.writeHead(500); res.end(JSON.stringify({ error: e.message }));
@@ -215,22 +295,14 @@ server.on('request', async (req, res) => {
   // Endpoint discovery Collabora — récupère l'URL cool.html depuis libreoffice.ecoledirecte.com
   if (parsedUrl.pathname === '/collabora-url' && req.method === 'GET') {
     try {
-      const xml = await new Promise((resolve, reject) => {
-        const r = https.request({
-          hostname: 'libreoffice.ecoledirecte.com', port: 443,
-          path: '/hosting/discovery', method: 'GET',
-          headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }
-        }, res2 => {
-          const chunks = [];
-          res2.on('data', c => chunks.push(c));
-          res2.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-        });
-        r.on('error', reject);
-        r.end();
+      const discovery = await httpsRequest({
+        hostname: 'libreoffice.ecoledirecte.com', path: '/hosting/discovery', method: 'GET',
+        headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': '*/*' }
       });
+      const xml = discovery.buffer.toString('utf8');
       const match = xml.match(/urlsrc="([^"]*cool\.html[^"]*)"/);
       const viewUrl = match ? match[1] : 'https://libreoffice.ecoledirecte.com/browser/cool.html?';
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ viewUrl }));
     } catch(e) {
       res.writeHead(500); res.end(JSON.stringify({ error: e.message }));
@@ -242,14 +314,19 @@ server.on('request', async (req, res) => {
   if (parsedUrl.pathname === '/md5' && req.method === 'GET') {
     const s = parsedUrl.searchParams.get('s') || '';
     const hash = crypto.createHash('md5').update(s, 'utf8').digest('hex');
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ hash }));
     return;
   }
 
   // Endpoint d'arrêt propre
   if (targetPath === '/shutdown' && req.method === 'POST') {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    if (!isLocalRequest(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Arrêt du serveur réservé à la machine qui le fait tourner.' }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
     logAlways('\n  Arrêt demandé depuis le navigateur.');
     setTimeout(() => {
@@ -270,7 +347,7 @@ server.on('request', async (req, res) => {
   }
 
   // Pour les fichiers statiques GET, pas besoin d'attendre le body
-  const parsedPathOnly = new URL(req.url, 'https://localhost').pathname;
+  const parsedPathOnly = parsedUrl.pathname;
   const staticFiles2 = { '/': 'ecoledirecte.html', '/app.js': 'app.js', '/style.css': 'style.css', '/cache.js': 'cache.js', '/ecoledirecte.html': 'ecoledirecte.html', '/favicon.ico': 'favicon.ico', '/manifest.webmanifest': 'manifest.webmanifest', '/sw.js': 'sw.js', '/icon-192.png': 'icon-192.png', '/icon-512.png': 'icon-512.png', '/installation': 'installation.html' };
   // Routes SPA — toute URL non-API non-statique sert l'app HTML (routeur côté client)
   const SPA_ROUTES = ['/accueil', '/edt', '/notes', '/devoirs', '/seances', '/messages', '/vie-scolaire', '/perso', '/memos', '/documents-parent', '/finances-parent', '/vie-scolaire-parent'];
@@ -281,13 +358,18 @@ server.on('request', async (req, res) => {
     try {
       let fileContent = fs.readFileSync(filePath);
       const ext = path.extname(filePath) || '.html';
-      // Remplacer __VERSION__ (cache-busting) et __APP_VERSION__ (badge de version) dans HTML et JS
+      // Remplacer __VERSION__ (cache-busting), __APP_VERSION__ (badge de version) et __SHARED__
+      // (« 1 » sur le serveur commun, sinon vide) dans HTML et JS
       if (ext === '.html' || ext === '.js') {
         fileContent = fileContent.toString()
+          .replace(/__SHARED__/g, SHARED ? '1' : '')
           .replace(/__APP_VERSION__/g, PROJECT_VERSION)
           .replace(/__VERSION__/g, BUILD_VERSION);
       }
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'text/plain', 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+      if (SHARED && ext === '.webmanifest') fileContent = sharedManifest(fileContent, req.headers.host);
+      // Cookie posé avec la page : ses premières requêtes, simultanées, partagent ainsi la même session
+      if (SHARED && ext === '.html') sessionId(req, res);
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'text/plain', 'Cache-Control': 'no-cache' });
       res.end(fileContent);
     } catch(e) {
       res.writeHead(404); res.end('Not found');
@@ -359,8 +441,10 @@ server.on('request', async (req, res) => {
     // Pièce jointe (multipart) : octets transmis tels quels, une conversion en texte abîmerait le fichier
     const isUpload = /^multipart\/form-data/i.test(req.headers['content-type'] || '');
     const body = isUpload ? Buffer.concat(bodyChunks) : Buffer.concat(bodyChunks).toString('utf8');
+    bodyChunks.length = 0; // pas deux fois 100 Mo en mémoire pendant l'envoi à EcoleDirecte
     const t0 = Date.now();
     const method = req.method;
+    const session = sessionFor(req, res);
     if (DEBUG) {
       const methodColor = method === 'GET' ? CYAN(method) : method === 'POST' ? GREEN(method) : YELLOW(method);
       log(BOLD(`[${new Date().toLocaleTimeString()}]`) + ` ${methodColor} ${targetPath}`);
@@ -389,13 +473,17 @@ server.on('request', async (req, res) => {
         if (qtok && !extraHeaders['X-Token']) extraHeaders['X-Token'] = qtok;
       }
 
-      // Le GTK est initialisé au démarrage du proxy et renouvelé uniquement
+      // Le GTK est initialisé au démarrage du proxy (serveur commun : au premier appel) et renouvelé uniquement
       // quand le client fait lui-même un GET gtk=1 (ce que le HTML fait avant chaque login)
       if (targetPath.includes('login.awp') && targetPath.includes('gtk=1')) {
-        await initSession();
+        const init = initSession(session);
+        session.ready = init.catch(() => { session.ready = null; });
+        await init;
+      } else if (SHARED) {
+        await ensureSession(session);
       }
 
-      const result = await apiRequest(req.method, targetPath, body || null, extraHeaders);
+      const result = await apiRequest(session, req.method, targetPath, body || null, extraHeaders);
 
       if (DEBUG) {
         const duration = Date.now() - t0;
@@ -420,7 +508,6 @@ server.on('request', async (req, res) => {
         res.writeHead(result.status, {
           'Content-Type': contentType,
           'Content-Disposition': disposition || `attachment; filename="${targetPath.split('/').pop().split('?')[0]}"`,
-          'Access-Control-Allow-Origin': '*',
         });
         res.end(result.body);
         return;
@@ -428,8 +515,6 @@ server.on('request', async (req, res) => {
 
       const resHeaders = {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Expose-Headers': 'X-Gtk-Value, WOPI-Token',
       };
       // Renvoyer le GTK actuel au client après chaque initSession
       if (session.gtk) resHeaders['X-Gtk-Value'] = session.gtk;
@@ -528,17 +613,17 @@ function registerPidFile() {
   process.on('SIGTERM', () => process.exit(0));
 }
 
-server.listen(PORT, '127.0.0.1', async () => {
+server.listen(PORT, LISTEN_HOST, async () => {
   registerPidFile();
-  const localUrl = HTTP_MODE ? `http://localhost:${PORT}` : `https://monecoledirecte.local (port ${PORT})`;
+  const localUrl = SHARED ? `le réseau local, port ${PORT} (serveur commun)` : HTTP_MODE ? `http://localhost:${PORT}` : `https://monecoledirecte.local (port ${PORT})`;
   logAlways(`\n✅  Proxy Mon EcoleDirecte démarré sur ${localUrl}${DEBUG ? ' [MODE DEBUG]' : ''}\n`);
   if (DEBUG) {
     logAlways(CYAN('  Logs activés : URL, body, réponse, GTK, durée'));
-    logAlways(GRAY('  GTK initial: ') + (session.gtk ? GREEN(session.gtk.substring(0,20)+'...') : RED('VIDE')));
+    logAlways(GRAY('  GTK initial: ') + (localSession.gtk ? GREEN(localSession.gtk.substring(0,20)+'...') : RED('VIDE')));
     logAlways(GRAY('  ─────────────────────────────────────────────'));
   }
   try {
-    await initSession();
+    if (!SHARED) await initSession(localSession);
   } catch (e) {
     log(`⚠️  Init session échouée au démarrage (${e.message}) — nouvelle tentative à la première connexion`);
   }

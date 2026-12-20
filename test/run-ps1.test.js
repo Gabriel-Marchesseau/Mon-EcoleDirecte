@@ -44,8 +44,9 @@ test('run.ps1 suppose le port, l\'adresse d\'ecoute et la route /md5 que proxy.j
   const port = code.match(/^\$PORT = (\d+)$/m);
   assert.ok(port, '$PORT defini dans run.ps1');
   assert.match(proxyJs, new RegExp(`^const PORT\\s*= ${port[1]};`, 'm'), 'meme port que proxy.js');
-  // Le proxy n'ecoute que sur 127.0.0.1 : c'est la seule adresse a sonder.
-  assert.match(proxyJs, /server\.listen\(PORT, '127\.0\.0\.1'/);
+  // Le proxy local ecoute sur 127.0.0.1 : c'est l'adresse a sonder (essai reel dans proxy.test.js).
+  assert.match(proxyJs, /LISTEN_HOST = SHARED \? '0\.0\.0\.0' : '127\.0\.0\.1';/);
+  assert.match(proxyJs, /server\.listen\(PORT, LISTEN_HOST/);
   // Reconnaissance du proxy : GET /md5?s=<PROBE_INPUT> doit rendre {"hash": md5(PROBE_INPUT)}.
   assert.match(proxyJs, /pathname === '\/md5' && req\.method === 'GET'/);
   assert.match(proxyJs, /JSON\.stringify\(\{ hash \}\)/);

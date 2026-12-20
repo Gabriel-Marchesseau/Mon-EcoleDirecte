@@ -8,9 +8,19 @@
 // réessaie toute seule au lieu de la page d'erreur de Chrome. L'aide affichée
 // dépend de la plateforme (Termux sous Android, Start_Mon_EcoleDirecte.bat sur PC ;
 // sous Windows, un bouton « Démarrer le serveur » par le protocole
-// mon-ecoledirecte-start://, cf. register-protocol.ps1).
+// mon-ecoledirecte-start://, cf. register-protocol.ps1). Sur le serveur commun, rien à
+// démarrer : vérifier le Wi-Fi de la maison ou le VPN.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+
+const SHARED = '__SHARED__' === '1'; // substitué par le proxy
+
+const LOCAL_INTRO = `<h2>Démarrage de Mon EcoleDirecte…</h2>
+<p>Le serveur local se lance, cela prend quelques secondes.</p>
+<p>La page s'ouvrira automatiquement.</p>`;
+const SHARED_INTRO = `<h2>Mon EcoleDirecte ne répond pas</h2>
+<p>Vérifiez que vous êtes sur le Wi-Fi de la maison, ou que le VPN WireGuard est activé.</p>
+<p>La page s'ouvrira automatiquement dès que le serveur répondra.</p>`;
 
 const WAITING_PAGE = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="UTF-8">
@@ -28,9 +38,7 @@ const WAITING_PAGE = `<!DOCTYPE html>
   .btn{display:block;margin:10px auto;padding:12px 20px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none;font-size:15px;font-weight:600}
 </style></head><body>
 <div class="spin"></div>
-<h2>Démarrage de Mon EcoleDirecte…</h2>
-<p>Le serveur local se lance, cela prend quelques secondes.</p>
-<p>La page s'ouvrira automatiquement.</p>
+${SHARED ? SHARED_INTRO : LOCAL_INTRO}
 <div id="help">
   <div id="help-android" hidden>
     <p>Le serveur ne répond pas. Appuyez sur le bouton pour ouvrir Termux (si le Play Store s'affiche, appuyez sur « Ouvrir »), puis revenez ici : la page se rechargera toute seule.</p>
@@ -60,7 +68,8 @@ const WAITING_PAGE = `<!DOCTYPE html>
     });
   }
   function check() {
-    fetch('/favicon.ico', { cache: 'no-store' })
+    // Hors du réseau de la maison, une requête peut rester sans réponse très longtemps
+    fetch('/favicon.ico', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
       .then(function (r) { if (r.ok) location.reload(); })
       .catch(function () {});
   }
@@ -72,14 +81,24 @@ const WAITING_PAGE = `<!DOCTYPE html>
   // Un lien intent: ne peut pas être suivi automatiquement (Chrome le bloque sans geste
   // de l'utilisateur) et Termux n'accepte pas les liens de navigateur : Chrome passe par
   // la fiche Play Store de Termux, d'où la consigne « Ouvrir ».
-  setTimeout(function () { document.getElementById('help').style.display = 'block'; }, 6000);
+  ${SHARED ? '' : "setTimeout(function () { document.getElementById('help').style.display = 'block'; }, 6000);"}
 </script>
 </body></html>`;
+
+// Serveur commun ouvert hors de la maison sans VPN : la connexion n'échoue pas, elle reste en
+// attente. Sans délai, l'écran resterait vide une minute ou plus.
+function fetchPage(request) {
+  if (!SHARED) return fetch(request);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('délai dépassé')), 10000);
+    fetch(request).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return;
   event.respondWith(
-    fetch(event.request).catch(() =>
+    fetchPage(event.request).catch(() =>
       new Response(WAITING_PAGE, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } })
     )
   );

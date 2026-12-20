@@ -54,7 +54,8 @@
 - Corps `multipart/form-data` (téléversement) : octets transmis tels quels avec le `Content-Type` reçu ; toute autre requête part en `application/x-www-form-urlencoded`
 - Renvoie le GTK au client via header `X-Gtk-Value` après `initSession()`
 - Fichiers statiques servis directement, `__VERSION__` remplacé par timestamp (cache-busting) et `__APP_VERSION__` par `PROJECT_VERSION` (numéro de version du projet lu dans `package.json` — cf. CLAUDE.md section « Numéro de version »)
-- Endpoint `POST /shutdown` pour arrêter le serveur depuis l'UI
+- Endpoint `POST /shutdown` pour arrêter le serveur depuis l'UI — accepté seulement depuis la machine elle-même (403 sinon)
+- Serveur commun (`MED_SHARED=1`) : session (cookies + GTK) par navigateur, HTTPS, pas de CORS — cf. CLAUDE.md « Serveur commun sur la VM de la Freebox »
 - Endpoint `GET /cas-redirect?url=...` — suit la redirection CAS authentifiée (headers X-Token, 2fa-token, X-Gtk transmis), gère les redirections HTML (`<meta refresh>`, `window.location`)
 - Endpoint `GET /collabora-url` — fetche `libreoffice.ecoledirecte.com/hosting/discovery`, extrait l'URL `cool.html` et la renvoie en JSON (`{ viewUrl }`)
 - Header `WOPI-Token` retransmis au client via `Access-Control-Expose-Headers` (nécessaire pour construire l'access_token Collabora)

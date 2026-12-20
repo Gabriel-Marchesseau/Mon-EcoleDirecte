@@ -35,6 +35,8 @@
   .btn.secondary { background: transparent; color: #1d4ed8; border: 1px solid #1d4ed8; }
   body.dark .btn.secondary { color: #93c5fd; border-color: #93c5fd; }
   .hidden { display: none; }
+  /* Serveur commun (data-shared substitué par le proxy) : pas de Termux sur ce téléphone */
+  body[data-shared="1"] .local-only, body:not([data-shared="1"]) .shared-only { display: none; }
   /* .step .ok (et non .ok seul) : `.step p` (couleur --text2) a une spécificité plus forte */
   .step .ok { color: #16a34a; font-weight: 600; }
 </style>
@@ -49,13 +51,14 @@
   })();
 </script>
 </head>
-<body>
+<body data-shared="__SHARED__">
 <div class="wrap">
   <div class="head">
     <img src="/icon-192.png" alt="">
     <h1>Installation terminée</h1>
   </div>
-  <p class="sub">Encore deux réglages et Mon EcoleDirecte est prêt.</p>
+  <p class="sub local-only">Encore deux réglages et Mon EcoleDirecte est prêt.</p>
+  <p class="sub shared-only">Encore une étape et Mon EcoleDirecte est prêt.</p>
 
   <div class="step" id="step-install">
     <h2><span class="num">1</span> Ajouter l'icône sur l'écran d'accueil</h2>
@@ -77,7 +80,7 @@
     </div>
   </div>
 
-  <div class="step">
+  <div class="step local-only">
     <h2><span class="num">2</span> Autoriser Termux en arrière-plan</h2>
     <p>Réglages Android → <b>Applications</b> → <b>Termux</b> → <b>Batterie</b> → <b>Sans restriction</b>. Sinon Android peut arrêter le serveur local.</p>
   </div>
@@ -86,7 +89,9 @@
     <h2><span class="num">✓</span> Au quotidien</h2>
     <ul>
       <li>Ouvrez simplement l'icône <b>Mon EcoleDirecte</b>.</li>
-      <li>Si le serveur est arrêté (après un redémarrage du téléphone par exemple), la page d'attente propose <b>Démarrer le serveur</b> : appuyez dessus (puis sur <b>Ouvrir</b> si le Play Store s'affiche) et revenez dans l'application.</li>
+      <li class="shared-only">À la maison, en Wi-Fi ; ailleurs, avec le VPN WireGuard activé.</li>
+      <li class="shared-only">Vous aviez déjà l'application sur cet appareil ? Reconnectez-vous ici, et récupérez vos mémos par <b>Exporter</b> dans l'ancienne puis <b>Importer</b> dans celle-ci.</li>
+      <li class="local-only">Si le serveur est arrêté (après un redémarrage du téléphone par exemple), la page d'attente propose <b>Démarrer le serveur</b> : appuyez dessus (puis sur <b>Ouvrir</b> si le Play Store s'affiche) et revenez dans l'application.</li>
     </ul>
   </div>
 

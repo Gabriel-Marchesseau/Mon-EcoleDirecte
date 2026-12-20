@@ -17,12 +17,12 @@ const UA_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const UA_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
 const UA_LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
 
-async function waitingPageHtml() {
+// `shared` : sw.js tel que le proxy le sert sur le serveur commun.
+async function waitingPageHtml({ shared = false, fetch = () => Promise.reject(new Error('proxy arrete')), setTimeout } = {}) {
   const listeners = {};
   const self = { addEventListener: (type, fn) => { listeners[type] = fn; }, skipWaiting() {}, clients: { claim() {} } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), {
-    self, Response, fetch: () => Promise.reject(new Error('proxy arrete')),
-  });
+  const source = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8').replace(/__SHARED__/g, shared ? '1' : '');
+  vm.runInNewContext(source, { self, Response, fetch, setTimeout, clearTimeout() {} });
   let response;
   listeners.fetch({ request: { mode: 'navigate' }, respondWith: p => { response = p; } });
   const res = await response;
@@ -45,7 +45,7 @@ function open(html, userAgent) {
   };
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   vm.runInNewContext(script, {
-    document, navigator: { userAgent },
+    document, navigator: { userAgent }, AbortSignal,
     fetch: () => Promise.reject(new Error('proxy arrete')),
     location: { reload() { throw new Error('la page ne doit pas se recharger'); } },
     setInterval() {}, setTimeout(fn) { fn(); },
@@ -89,4 +89,19 @@ test('sur Android : bouton Termux, ni consigne du PC ni bouton de demarrage Wind
   assert.equal(el['help-pc'].hidden, true);
   assert.equal(el['win-start'].hidden, true);
   assert.match(html, /href="intent:\/\/#Intent;[^"]*package=com\.termux;end"/);
+});
+
+test('serveur commun : ni Termux ni .bat, mais Wi-Fi ou VPN', async () => {
+  const html = await waitingPageHtml({ shared: true, setTimeout() {} });
+  assert.match(html, /Wi-Fi de la maison, ou que le VPN WireGuard/);
+  assert.doesNotMatch(html, /Le serveur local se lance/);
+  for (const ua of [UA_ANDROID, UA_WINDOWS]) assert.notEqual(open(html, ua).help.style.display, 'block', ua);
+  assert.doesNotMatch(await waitingPageHtml(), /VPN/, 'proxy local inchange');
+});
+
+test('serveur commun injoignable sans erreur (hors de la maison, sans VPN) : page d\'attente apres un delai', async () => {
+  let delay;
+  const html = await waitingPageHtml({ shared: true, fetch: () => new Promise(() => {}), setTimeout(fn, ms) { delay = ms; fn(); } });
+  assert.match(html, /VPN WireGuard/);
+  assert.ok(delay > 0 && delay <= 15000, `delai : ${delay}`);
 });

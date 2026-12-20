@@ -1,0 +1,49 @@
+[Unit]
+Description=Mon EcoleDirecte (serveur commun)
+Wants=network-online.target
+After=network-online.target time-sync.target
+# Jamais d'abandon apres plusieurs echecs rapproches : Internet peut revenir bien plus tard.
+StartLimitIntervalSec=0
+# Certificat pose par activer-https.sh. Sans lui, pas de demarrage : l'appli n'existe qu'en https.
+ConditionPathExists=/etc/mon-ecoledirecte/tls/fullchain.pem
+
+[Service]
+User=ecoledirecte
+Group=ecoledirecte
+WorkingDirectory=/opt/mon-ecoledirecte
+# /opt/node est installe et mis a jour par Mon MELCloud (son deploiement/vm/installer.sh).
+ExecStart=/opt/node/bin/node /opt/mon-ecoledirecte/proxy.js
+Restart=always
+RestartSec=10
+
+# Aucun identifiant ici : chacun se connecte depuis son navigateur, qui garde sa session.
+Environment=MED_SHARED=1
+Environment=MED_TLS_CERT=/etc/mon-ecoledirecte/tls/fullchain.pem
+Environment=MED_TLS_KEY=/etc/mon-ecoledirecte/tls/privkey.pem
+
+# Le serveur ne peut rien ecrire sur le disque et n'a aucun droit particulier.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+UMask=0077
+# Une fuite de memoire relance le service au lieu d'etouffer la VM et Mon MELCloud.
+# Mesure sur la VM : 228 Mo pour une piece jointe de 100 Mo envoyee, 436 Mo pour deux a la fois.
+MemoryMax=500M
+
+[Install]
+WantedBy=multi-user.target

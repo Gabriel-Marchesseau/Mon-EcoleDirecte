@@ -3,3 +3,8 @@
 *.sh text eol=lf
 # .githooks/pre-push n'a pas d'extension .sh : il lui faut sa propre regle.
 .githooks/* text eol=lf
+
+# Fichiers lus par Linux sur la VM : git archive applique core.autocrlf, et un \r casserait
+# le service systemd.
+deploiement/vm/*.service text eol=lf
+deploiement/vm/*.md text eol=lf

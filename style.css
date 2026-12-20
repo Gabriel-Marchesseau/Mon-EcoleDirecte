@@ -580,6 +580,8 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
 
 /* ── Profile dialog — actions mobiles ≤ 667px ─────────────────── */
 .profile-mobile-actions { display: none; }
+/* Serveur commun : arrêter le serveur le couperait pour tout le monde (le proxy le refuse aussi) */
+body[data-shared="1"] .shutdown-btn { display: none; }
 
 @media (max-width: 667px) {
   .profile-mobile-actions {
