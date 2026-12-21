@@ -65,7 +65,9 @@ sudo systemctl restart mon-ecoledirecte                      # les navigateurs g
 ```
 
 Le certificat se renouvelle seul (`certbot.timer`). Une mise à jour de Node.js par Mon MELCloud n'est prise en
-compte ici qu'au redémarrage du service.
+compte ici qu'au redémarrage du service : depuis le 2026-12-21, l'`installer.sh` de Mon MELCloud le fait
+lui-même quand Node.js change. La veille de la VM (Mon MELCloud, `deploiement/vm/README.md` § 4 bis)
+prévient aussi par ntfy si ce service ne tourne plus ou si son certificat n'est plus renouvelé.
 
 ## 5. Tout défaire (sans toucher à Mon MELCloud)
 
