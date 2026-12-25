@@ -270,7 +270,7 @@ Périmètre choisi par Martial : rappels de créneaux, nouveaux messages, notes 
 - **Essai à faire avant le lot 2**, sur le vrai EcoleDirecte avec Martial : une connexion faite par la VM invalide-t-elle le jeton du téléphone ? durée d'un jeton ? réponse 2FA réutilisable ?
 - **Lot 2** : surveillance (toutes les 15 min, 7 h – 21 h, arrêt au premier refus de mot de passe) et nouveaux messages ; identifiants chiffrés, clé hors du dossier de données ; heures calmes. **Lot 3** : notes, devoirs, cours.
 - La clé de chiffrement sera sur la même VM que les identifiants, et le disque de la VM est un fichier du disque « Films » de la Freebox : avant le lot 2, vérifier que le partage de la Freebox ne donne pas accès à `VMs/`.
-- **Pas encore essayé sur un vrai appareil** au 2026-12-25 (réception, délai sous HyperOS avec l'économie de batterie) : à faire après déploiement, par le bouton « Envoyer une notification d'essai ».
+- **Notification d'essai reçue sur un téléphone** (Martial, 2026-12-25). **Pas encore confirmé** : un vrai rappel appli fermée et écran éteint (économie de batterie d'HyperOS).
 
 ---
 
