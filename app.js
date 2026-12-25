@@ -86,7 +86,7 @@ let sessionExpired = false;
 function getProxy() { return window.location.origin; }
 
 // ── Version API EcoleDirecte ────────────────────────────────
-const API_VERSION = '4.104.8';
+const API_VERSION = '4.104.9';
 
 // ── Version du projet (package.json) ───────────────────────
 // Injectée par le proxy à la place du placeholder __APP_VERSION__ (attribut data-version
@@ -393,7 +393,7 @@ async function silentReauth(savedSession) {
   }
 }
 
-// ── Jeton invalide (520/525) : reconnexion silencieuse puis rejeu de la requête ──
+// ── Jeton invalide (520/525/401) : reconnexion silencieuse puis rejeu de la requête ──
 // Le proxy renvoie data.code comme statut HTTP. Un jeton peut être invalidé côté serveur à tout moment
 // (expiration, connexion depuis un autre appareil) : plutôt que d'afficher "Token invalide !" dans chaque
 // onglet, on se reconnecte une seule fois (promesse partagée) et on rejoue la requête avec le nouveau jeton.
@@ -415,7 +415,8 @@ function refreshSession() {
 const _nativeFetch = window.fetch.bind(window);
 window.fetch = async function(input, init) {
   const resp = await _nativeFetch(input, init);
-  if (resp.status !== 520 && resp.status !== 525) return resp;
+  // Mêmes codes que l'appli officielle (401 ajouté le 2026-12-25)
+  if (![520, 525, 401].includes(resp.status)) return resp;
   const url = typeof input === 'string' ? input : (input?.url || '');
   if (!url.startsWith(getProxy() + '/v3/') || /\/(login|connexion\/)/.test(url)) return resp;
   const headers = new Headers(init?.headers || {});

@@ -37,6 +37,7 @@ test/recherche-messages.test.js # Recherche dans les messages : vrai code d'app.
 test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon le user-agent
 test/proxy.test.js          # Vrai proxy.js face à un faux EcoleDirecte : proxy local et serveur commun
 test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec proxy.js
+test/reconnexion.test.js    # Jeton invalide (520/525/401) : reconnexion silencieuse puis rejeu, vrai code d'app.js (vm) + faux fetch
 test/test-api.test.js       # Paramètres → « Tester l'API EcoleDirecte » : vrai code d'app.js (vm) + faux fetch
 deploiement/vm/             # Serveur commun sur la VM de la Freebox (cf. section dédiée)
 Installer_Mon_EcoleDirecte.bat
@@ -202,9 +203,10 @@ Fix : `loadAbsences()` intercepte `d.code === 210` et retourne `{ absencesRetard
 Le `<select id="msg-annee">` listait des années scolaires codées en dur (`2025-2026`, `2024-2025`, `2023-2024`). Une fois l'établissement basculé sur `2026-2027`, cette année n'apparaissait dans aucune option → messages de l'année en cours inaccessibles.  
 Fix : l'option par défaut envoie désormais `anneeMessages: ""` (chaîne vide) au lieu d'une année codée en dur — comme le fait déjà `anneeScolaire: ""` pour les notes, le serveur résout lui-même l'année active. Libellé affiché : **"Année en cours"** (comme l'appli officielle), généré par `populateMsgAnneeSelect()` (appelée dans `onLoggedIn()`), qui ajoute aussi les 3 années précédentes calculées dynamiquement depuis la date du jour (bascule estimée début juillet) — plus jamais codées en dur, donc plus de régression à chaque rentrée.
 
-### Jeton invalide (HTTP 520/525) — "Token invalide !" affiché dans les onglets
+### Jeton invalide (HTTP 520/525/401) — "Token invalide !" affiché dans les onglets
 Le jeton EcoleDirecte peut être invalidé à tout moment ; la vérification de démarrage (1,5 s, sautée si le cache a < 30 min) ne suffisait pas et ne relançait rien après la reconnexion.  
-Fix : un wrapper de `window.fetch` (`app.js`, près de `silentReauth`) intercepte les statuts 520/525 des requêtes `/v3/` authentifiées (hors `login`/`connexion`), appelle `refreshSession()` (reconnexion silencieuse, **promesse partagée** → une seule reconnexion pour N requêtes concurrentes) puis rejoue la requête avec le nouveau `X-Token`. Nécessite `u`/`p` dans `ed_session` (sinon `enterExpiredMode()`). Ne pas contourner en gérant 520 onglet par onglet.
+Fix : un wrapper de `window.fetch` (`app.js`, près de `silentReauth`) intercepte les statuts 520/525/401 des requêtes `/v3/` authentifiées (hors `login`/`connexion`), appelle `refreshSession()` (reconnexion silencieuse, **promesse partagée** → une seule reconnexion pour N requêtes concurrentes) puis rejoue la requête avec le nouveau `X-Token`. Nécessite `u`/`p` dans `ed_session` (sinon `enterExpiredMode()`). Ne pas contourner en gérant 520 onglet par onglet.  
+401 ajouté le 2026-12-25 par précaution : l'appli officielle traite ces trois codes de la même façon, mais un 401 d'EcoleDirecte sur `/v3/` n'a jamais été constaté ici. Tests : `test/reconnexion.test.js`.
 
 ### Badges d'onglets visibles seulement après la visite de l'onglet
 Le badge (nombre de nouveaux messages, nouvelles notes…) n'était calculé que par le chargeur de l'onglet, donc à sa visite. Fix : `checkTabUpdates()` vérifie en arrière-plan, dès l'ouverture ou le rechargement, les onglets non affichés ; badges mémorisés dans `localStorage` jusqu'à la visite ; badge Messages = reçus non lus. Le badge Devoirs était en plus effacé par `updateDevoirsTabCount()` (réécriture du `innerHTML`). Détails : CLAUDE-ui.md, « Badges d'onglets ». **Non vérifié dans un vrai navigateur** au moment du correctif (2026-12-06).
@@ -297,7 +299,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… » ; test de l'API, `test/test-api.test.js`).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… » ; test de l'API, `test/test-api.test.js` ; reconnexion silencieuse, `test/reconnexion.test.js`).
 
 ---
 
