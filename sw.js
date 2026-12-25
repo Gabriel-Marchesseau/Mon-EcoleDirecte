@@ -95,6 +95,26 @@ function fetchPage(request) {
   });
 }
 
+// Notifications du serveur commun (push-serveur.js). Chrome exige qu'un message reçu s'affiche.
+self.addEventListener('push', event => {
+  let d = {};
+  try { d = event.data.json(); } catch {}
+  event.waitUntil(self.registration.showNotification(d.titre || 'Mon EcoleDirecte', {
+    body: d.corps || '', tag: d.tag, icon: '/icon-192.png', data: { url: d.url || '/', date: d.date },
+  }));
+});
+
+// Toucher la notification : revenir à l'appli ouverte, sinon l'ouvrir sur la bonne page.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const { url = '/', date } = event.notification.data || {};
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(fenetres => {
+    if (!fenetres.length) return self.clients.openWindow(url);
+    fenetres[0].postMessage({ type: 'ouvrir', url, date });
+    return fenetres[0].focus();
+  }));
+});
+
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return;
   event.respondWith(

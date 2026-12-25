@@ -292,6 +292,12 @@
   .creneau-coche { color: #15803d; font-weight: 800; font-size: 1.25em; line-height: 1; }
   body.dark .creneau-coche, body.dark .edt-day-col.past .edt-perso .creneau-coche { color: #4ade80 !important; }
   .edt-day-col.past .edt-perso .creneau-coche { color: #15803d !important; }
+  .settings-notifs { border-top: 1px solid var(--border); padding-top: 14px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+  .settings-notifs[hidden] { display: none; }
+  .settings-notifs .titre, .settings-notifs .info { font-size: 13px; color: var(--text3); }
+  .settings-notifs label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .settings-notifs select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; }
+  .settings-notifs .btn { height: 34px; font-size: 13px; padding: 0 14px; width: 100%; color: var(--text); }
   .creneau-dlg:focus { outline: none; }
   /* Jour passé : grisé comme un cours, mais encore lisible (à cocher « Fait » après coup) */
   body.dark .edt-day-col.past .edt-perso { filter: grayscale(60%) brightness(0.8); }

@@ -69,14 +69,10 @@ function lireCorps(req) {
   });
 }
 
-/**
- * @param dossier      dossier de données (null : enregistrement indisponible)
- * @param verifierAcces (req, res, eleveId) => code EcoleDirecte (200 = autorisé)
- */
-function creerCreneaux({ dossier, verifierAcces, journal }) {
+// Contrôle d'accès à un élève, commun aux créneaux et aux notifications.
+function creerControle(verifierAcces) {
   const acces = new Map(); // empreinte(jeton + élève) → échéance ; évite un appel à chaque clic
-
-  async function controler(req, res, eleveId) {
+  return async function controler(req, res, eleveId) {
     const jeton = req.headers['x-token'];
     if (!jeton) throw new Refus(401, 'Connexion à EcoleDirecte requise.');
     const cle = crypto.createHash('sha256').update(`${jeton}\n${eleveId}`).digest('hex');
@@ -89,7 +85,15 @@ function creerCreneaux({ dossier, verifierAcces, journal }) {
     }
     for (const [ancienne, echeance] of acces) if (echeance <= Date.now()) acces.delete(ancienne);
     acces.set(cle, Date.now() + ACCES_MEMORISE_MS);
-  }
+  };
+}
+
+/**
+ * @param dossier      dossier de données (null : enregistrement indisponible)
+ * @param verifierAcces (req, res, eleveId) => code EcoleDirecte (200 = autorisé)
+ */
+function creerCreneaux({ dossier, verifierAcces, journal }) {
+  const controler = creerControle(verifierAcces);
 
   async function traiter(req, res, eleveId, id) {
     if (!dossier) throw new Refus(503, 'Le serveur n\'a pas de dossier de données.');
@@ -133,4 +137,4 @@ function creerCreneaux({ dossier, verifierAcces, journal }) {
   };
 }
 
-module.exports = { creerCreneaux };
+module.exports = { creerCreneaux, creerControle, Refus, lire, ecrire, lireCorps };

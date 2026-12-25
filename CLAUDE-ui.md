@@ -103,6 +103,13 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Boutons de sélection avec état actif (fond `#1d4ed8`, texte blanc)
 - `_settingsOverlayEl` — référence globale vers l'overlay (pour fermeture depuis inline onclick)
 
+## Paramètres — Notifications (serveur commun)
+- Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun. Compte élève seulement pour l'instant ; les autres lisent une phrase d'explication
+- Case « sur cet appareil », délai (du compte), essai. Appliqués aussitôt, sans « Valider »
+- La déconnexion désabonne l'appareil (`desabonnerNotifications()` dans `logout()`)
+- Notification touchée : `sw.js` ouvre `/edt`, ou envoie `{type:'ouvrir'}` à la fenêtre ouverte, qui montre la semaine du créneau
+- Le navigateur intégré de Claude refuse notifications et service worker : réception à essayer sur un vrai appareil
+
 ## Paramètres — « Tester l'API EcoleDirecte »
 - Bouton sous le choix de la page par défaut (`#settings-api-diag-btn`, `.btn` pleine largeur), désactivé sans session (`!token || sessionExpired`). Fait pour le jour où EcoleDirecte change (nouvelle version du 2026-12-23) : un clic au lieu d'ouvrir chaque onglet
 - `openApiDiagnostic()` ferme les Paramètres et ouvre `.api-diag-dlg` : une ligne par adresse, remplie au fil des réponses, **une requête à la fois** (pas de rafale vers EcoleDirecte). Fermer la fenêtre arrête le test (`_apiDiagRun`)

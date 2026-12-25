@@ -8,6 +8,9 @@ Chacun se connecte à son compte depuis son navigateur, qui garde sa session. **
 n'est enregistré sur la VM** ; ils ne font qu'y passer, d'où l'absence de version `http://`. La seule donnée qu'elle
 garde : les **créneaux personnels** que les élèves ajoutent à leur emploi du temps, dans
 `/var/lib/mon-ecoledirecte/creneaux-<élève>.json`. Ils survivent aux mises à jour ; aucune sauvegarde n'en est faite.
+Au même endroit, les abonnements aux **notifications** (`push-abonnements.json`) et les clés du serveur
+(`push-cles.json`). Pour les rappels, la VM doit pouvoir joindre en HTTPS le service de notification du
+navigateur (`fcm.googleapis.com` pour Chrome) ; rien à ouvrir dans le pare-feu.
 
 | Fichier | Rôle |
 |---|---|
@@ -77,7 +80,7 @@ sudo systemctl disable --now mon-ecoledirecte
 sudo certbot delete --cert-name mon-ecoledirecte
 sudo rm -rf /opt/mon-ecoledirecte /opt/mon-ecoledirecte.ancien /etc/mon-ecoledirecte /etc/systemd/system/mon-ecoledirecte.service
 sudo systemctl daemon-reload
-sudo rm -rf /var/lib/mon-ecoledirecte   # créneaux personnels des élèves : perdus
+sudo rm -rf /var/lib/mon-ecoledirecte   # créneaux et abonnements aux notifications : perdus
 sudo userdel ecoledirecte
 ```
 

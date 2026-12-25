@@ -105,3 +105,37 @@ test('serveur commun injoignable sans erreur (hors de la maison, sans VPN) : pag
   assert.match(html, /VPN WireGuard/);
   assert.ok(delay > 0 && delay <= 15000, `delai : ${delay}`);
 });
+
+// ── Notifications (push-serveur.js) ────────────────────────
+function swEvenements(fenetres) {
+  const listeners = {}, fait = [];
+  const self = {
+    addEventListener: (type, fn) => { listeners[type] = fn; }, skipWaiting() {},
+    registration: { showNotification: async (titre, options) => fait.push(['affiche', titre, options]) },
+    clients: { claim() {}, matchAll: async () => fenetres, openWindow: async url => fait.push(['ouvre', url]) },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8'), { self, Response, setTimeout, clearTimeout });
+  const lancer = async (type, event) => { let attente; listeners[type]({ ...event, waitUntil: p => { attente = p; } }); await attente; };
+  return { fait, lancer };
+}
+
+test('notification reçue : affichée ; touchée, elle ouvre l\'appli ou revient à la fenêtre ouverte', async () => {
+  const messages = [];
+  const fermee = swEvenements([]);
+  await fermee.lancer('push', { data: { json: () => ({ titre: 'Exposé', corps: 'Dans 15 min', tag: 't', url: '/edt', date: '2026-12-15' }) } });
+  const [, titre, options] = fermee.fait[0];
+  assert.equal(titre, 'Exposé');
+  assert.equal(options.body, 'Dans 15 min');
+  const notification = { close() {}, data: options.data };
+  await fermee.lancer('notificationclick', { notification });
+  assert.deepEqual(fermee.fait[1], ['ouvre', '/edt']);
+
+  const ouverte = swEvenements([{ postMessage: m => messages.push(JSON.parse(JSON.stringify(m))), focus: async () => {} }]);
+  await ouverte.lancer('notificationclick', { notification });
+  assert.deepEqual(messages, [{ type: 'ouvrir', url: '/edt', date: '2026-12-15' }]);
+  assert.equal(ouverte.fait.length, 0);
+
+  const illisible = swEvenements([]);
+  await illisible.lancer('push', { data: null });
+  assert.equal(illisible.fait[0][1], 'Mon EcoleDirecte', 'un message illisible s\'affiche quand même');
+});

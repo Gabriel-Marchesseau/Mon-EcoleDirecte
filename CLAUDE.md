@@ -40,6 +40,10 @@ test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec pro
 test/reconnexion.test.js    # Jeton invalide (520/525/401) : reconnexion silencieuse puis rejeu, vrai code d'app.js (vm) + faux fetch
 test/creneaux.test.js       # Créneaux personnels : routes du serveur commun et grille
 creneaux-serveur.js         # Créneaux personnels gardés par le serveur commun (cf. CLAUDE-api.md)
+push-serveur.js             # Notifications du serveur commun : abonnements, préférences, rappels de créneaux
+web-push.js                 # Chiffrement et envoi Web Push (node:crypto, sans dépendance)
+notifications.js            # Bloc Notifications des Paramètres et abonnement de l'appareil
+test/push.test.js           # Chiffrement (vecteur RFC 8291), routes et rappels
 test/test-api.test.js       # Paramètres → « Tester l'API EcoleDirecte » : vrai code d'app.js (vm) + faux fetch
 deploiement/vm/             # Serveur commun sur la VM de la Freebox (cf. section dédiée)
 Installer_Mon_EcoleDirecte.bat
@@ -246,7 +250,7 @@ But : sur Android (Termux, HTTP sur `localhost:3131` via `HTTP_MODE=1`), le prox
 But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELCloud** (son `CLAUDE.md`, « Essai sur une VM de la Freebox Ultra »), en plus des installations existantes. Développé sur la branche `essai-vm-freebox`, **fusionnée dans `main` le 2026-12-20** (essai jugé concluant, bilan dans le `CLAUDE.md` de Mon MELCloud) ; la famille utilise la VM depuis le 2026-12-16. Marche à suivre et retour en arrière : `deploiement/vm/README.md`. **Installé sur la VM le 2026-12-14** (192.168.1.38, version 2026.12.14).
 
 - **`MED_SHARED=1` active tout** ; absente (PC, téléphones), le proxy garde son fonctionnement local : `127.0.0.1`, une seule session, CORS `*`, arrêt depuis l'interface. Seuls changements communs : appel abandonné après 30 s sans donnée (`UPSTREAM_TIMEOUT_MS`, 502), adresse illisible (`//`) refusée en 400 au lieu d'arrêter le proxy, plus de jeton ni de ticket CAS dans le journal.
-- **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Côté serveur, seuls les **créneaux personnels** de l'emploi du temps sont enregistrés (`/var/lib/mon-ecoledirecte`, cf. CLAUDE-api.md) : la session reste dans le navigateur.
+- **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Côté serveur, seuls les **créneaux personnels** de l'emploi du temps et les **abonnements aux notifications** sont enregistrés (`/var/lib/mon-ecoledirecte`, cf. CLAUDE-api.md) : la session reste dans le navigateur.
 - **Une session EcoleDirecte par navigateur** (`sessionFor()`, cookies + GTK) : elle était globale, une connexion aurait remplacé les cookies et le GTK des autres. Cookie `__Host-med_sid` posé avec la page HTML (ses premières requêtes simultanées partagent ainsi la même session), jamais transmis à EcoleDirecte. En mémoire : 12 h d'inactivité, 200 au plus ; après un redémarrage, `ensureSession()` refait le GTK au premier appel.
 - **`POST /shutdown`** : seulement depuis la machine elle-même (`isLocalRequest()`, adresse de la connexion, jamais un en-tête). **Pas de proxy inverse sur la même machine sans revoir ce point.**
 - **Pièces jointes envoyées** (corrections de `main` reprises le 2026-12-14) : le fichier entier passe en mémoire. Mesuré sur la VM avec un faux EcoleDirecte : pic de 228 Mo pour un fichier de 100 Mo, 436 Mo pour deux en même temps, d'où `MemoryMax=500M` (au-delà, le service est relancé et l'envoi échoue). Délai sans réponse porté à 5 min pour ces envois (`UPLOAD_TIMEOUT_MS`), 30 s pour le reste.
@@ -255,6 +259,18 @@ But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELC
 - **Port 3131 dans l'adresse** (`https://ecole.<nom>.duckdns.org:3131`) : le 443 est pris par Mon MELCloud, le partager demanderait un aiguillage, donc de modifier MELCloud pendant son essai. Le préfixe `ecole.` suffit à séparer les deux PWA.
 - **Dépend de Mon MELCloud sur la VM** : `/opt/node`, `/etc/mon-melcloud/duckdns.env`, et son `nftables.conf`, qui remplace tout le pare-feu et doit donc contenir 3131.
 - **Vérifié le 2026-12-14** : tests, 12 mutations de `proxy.js` toutes détectées, GTK et `/collabora-url` obtenus du vrai EcoleDirecte en mode local (sans identifiants) ; scripts simulés sous WSL avec de fausses commandes système (première installation, mise à jour, EcoleDirecte en panne, retour à l'ancienne version, certificat). **Sur la VM, le même jour** : installation par `deployer.ps1` sans redémarrage de MELCloud, certificat obtenu (expire le 2027-03-14) et renouvellement réussi à blanc (`certbot renew --dry-run`), 28 Mo de mémoire, arrêt à distance et domaine CAS étranger refusés (403) depuis le PC, rien en `http://`. **Confirmé par Martial** : PWA installée sur son téléphone, connexion à son compte, session gardée après le redémarrage du serveur (page rafraîchie sans se reconnecter), téléchargement d'une pièce jointe de message et d'une pièce jointe de devoir (vue de Gabriel), hors du Wi-Fi : page d'attente sans le VPN, puis appli chargée une fois le VPN activé. Deux vrais comptes en même temps (le sien sur le téléphone, celui de Gabriel sur le PC de dev, où la PWA de la VM remplace la PWA locale), manuel ouvert dans Chrome au nom de Gabriel. **Essais prévus tous réussis.** **Redémarrage de la VM essayé le même soir** (`systemctl reboot`) : les deux applis répondent de nouveau 25 s après la commande, sans intervention, pare-feu compris.
+
+---
+
+## Notifications (serveur commun, depuis le 2026-12-25)
+
+Périmètre choisi par Martial : rappels de créneaux, nouveaux messages, notes et devoirs, cours modifiés ou annulés, réglables par utilisateur, sur téléphones, tablettes et PC, **appli fermée** (il accepte pour cela que la VM garde un jour les identifiants EcoleDirecte et la réponse 2FA, chiffrés).
+
+- **Lot 1 (fait)** : rappels de créneaux, compte élève, **aucun identifiant**. Web Push : la VM appelle le service du navigateur, rien à ouvrir depuis Internet ; les notifications arrivent hors de la maison, mais ouvrir l'appli demande toujours le Wi-Fi ou le VPN.
+- **Essai à faire avant le lot 2**, sur le vrai EcoleDirecte avec Martial : une connexion faite par la VM invalide-t-elle le jeton du téléphone ? durée d'un jeton ? réponse 2FA réutilisable ?
+- **Lot 2** : surveillance (toutes les 15 min, 7 h – 21 h, arrêt au premier refus de mot de passe) et nouveaux messages ; identifiants chiffrés, clé hors du dossier de données ; heures calmes. **Lot 3** : notes, devoirs, cours.
+- La clé de chiffrement sera sur la même VM que les identifiants, et le disque de la VM est un fichier du disque « Films » de la Freebox : avant le lot 2, vérifier que le partage de la Freebox ne donne pas accès à `VMs/`.
+- **Pas encore essayé sur un vrai appareil** au 2026-12-25 (réception, délai sous HyperOS avec l'économie de batterie) : à faire après déploiement, par le bouton « Envoyer une notification d'essai ».
 
 ---
 
@@ -300,7 +316,7 @@ PowerShell -ExecutionPolicy Bypass -File run.ps1 -stop
 ```
 Ou double-clic sur `Stop_Mon_EcoleDirecte.bat` / `Start_Mon_EcoleDirecte.bat --stop`.
 
-**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… » ; test de l'API, `test/test-api.test.js` ; reconnexion silencieuse, `test/reconnexion.test.js`).
+**Tests** : `npm test` (pièces jointes des messages et transmission binaire du proxy, `test/pieces-jointes.test.js` ; recherche dans les messages, `test/recherche-messages.test.js` ; `run.ps1`, cf. section « run.ps1 — détecter le proxy… » ; page d'attente de `sw.js` et `register-protocol.ps1`, cf. « PWA — page d'attente… » ; `proxy.js` et `deploiement/vm/`, cf. « Serveur commun… » ; test de l'API, `test/test-api.test.js` ; reconnexion silencieuse, `test/reconnexion.test.js` ; notifications, `test/push.test.js`).
 
 ---
 

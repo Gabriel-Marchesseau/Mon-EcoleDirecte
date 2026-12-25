@@ -46,7 +46,7 @@ function page() {
     indexedDB: fakeIndexedDB(rows), window: { dispatchEvent() {} }, CustomEvent, console,
     localStorage: { removeItem() {} }, history: { replaceState() {} }, tabBadges: {},
     document: { body: { classList: { contains: () => false } }, getElementById: id => elements[id] ||= element(), querySelector: () => null, querySelectorAll: () => [] },
-    updateFreshnessLabel() {}, checkTabUpdates() {}, resetMsgSearch() {}, resetCreneaux() {},
+    updateFreshnessLabel() {}, checkTabUpdates() {}, resetMsgSearch() {}, resetCreneaux() {}, desabonnerNotifications() { context.desabonnements = (context.desabonnements || 0) + 1; },
     sessionExpired: false, token: '', accountData: null, notesData: null, notesPeriod: null, _childEleveView: null,
     getEleveId: () => context.accountData?.id || '',
   });
@@ -75,5 +75,6 @@ for (const [name, leave] of Object.entries(WAYS)) {
     await leave(p);
     await settle();
     assert.deepEqual([...p.rows.keys()], ['creneaux:12']);
+    assert.equal(p.context.desabonnements, 1, 'cet appareil est desabonne des notifications');
   });
 }

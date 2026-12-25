@@ -76,6 +76,16 @@ Rien à voir avec l'API EcoleDirecte : ce sont des routes du proxy, actives avec
 
 ---
 
+## Notifications (`push-serveur.js`, `web-push.js`, serveur commun seulement)
+
+- `GET /push/cle` (clé publique VAPID) ; `POST /push/{eleveId}` `{ appareil?: { endpoint, p256dh, auth }, preferences?: { creneaux, delai } }` ; `POST /push/{eleveId}/etat` et `/essai` `{ endpoint }` ; `POST /push/desabonner` `{ endpoint }`
+- Contrôle d'accès des créneaux (`creerControle()`), sauf `cle` et `desabonner` : l'adresse d'abonnement est secrète, et la déconnexion doit marcher session expirée
+- `delai` : 0, 5, 15 (défaut), 30 ou 60 minutes. Un appareil n'est rattaché qu'au dernier compte qui l'a abonné ; 10 par compte
+- **Envoi seulement vers les services de notification connus** (`adresseAutorisee()`) : l'adresse vient du navigateur
+- Fichiers : `push-cles.json` (créé au premier besoin ; le perdre invalide tous les abonnements) et `push-abonnements.json`. Vérification chaque minute, heures de **Paris** quel que soit le fuseau de la VM ; un rappel par appareil et par créneau (`id|date|debut`), réessayé si aucun appareil n'a été joint ; 404/410 retirent l'appareil. Le journal ne reçoit ni adresse ni titre
+
+---
+
 ## Cache IndexedDB (`edCache` — inline dans `ecoledirecte.html`)
 
 ```js

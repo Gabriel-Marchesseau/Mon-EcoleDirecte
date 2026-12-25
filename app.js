@@ -418,7 +418,7 @@ window.fetch = async function(input, init) {
   // Mêmes codes que l'appli officielle (401 ajouté le 2026-12-25)
   if (![520, 525, 401].includes(resp.status)) return resp;
   const url = typeof input === 'string' ? input : (input?.url || '');
-  if (![`${getProxy()}/v3/`, `${getProxy()}/creneaux/`].some(p => url.startsWith(p)) || /\/(login|connexion\/)/.test(url)) return resp;
+  if (![`${getProxy()}/v3/`, `${getProxy()}/creneaux/`, `${getProxy()}/push/`].some(p => url.startsWith(p)) || /\/(login|connexion\/)/.test(url)) return resp;
   const headers = new Headers(init?.headers || {});
   const sentToken = headers.get('X-Token');
   if (!sentToken || !token) return resp;   // requête non authentifiée, ou plus de session
@@ -1353,6 +1353,7 @@ function shutdownApp() {
 }
 
 function logout() {
+  desabonnerNotifications(); // cet appareil ne doit plus rien recevoir du compte quitté
   edCache.clear();
   resetCreneaux();
   sessionExpired = false;
@@ -3767,12 +3768,13 @@ function openSettingsDialog() {
   }).join('');
 
   const dialog = document.createElement('div');
-  dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:360px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.35);position:relative`;
+  dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:360px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.35);position:relative`;
   dialog.innerHTML = `
     <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:${dark?'#666':'#aaa'}">×</button>
     <div style="font-size:16px;font-weight:600;margin-bottom:4px">Paramètres</div>
     <div style="font-size:13px;color:var(--text3);margin-bottom:14px">Page affichée par défaut à l'ouverture</div>
     <div id="settings-tab-btns" style="display:flex;flex-direction:column;gap:6px;margin-bottom:20px">${tabBtns}</div>
+    <div id="settings-notifs" class="settings-notifs" hidden></div>
     <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:20px">
       <div style="font-size:13px;color:var(--text3);margin-bottom:8px">Diagnostic : interroge EcoleDirecte pour chaque onglet et affiche sa réponse</div>
       <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
@@ -3784,6 +3786,7 @@ function openSettingsDialog() {
 
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
+  renderNotifSettings();
 }
 
 function settingsSelectTab(tabId) {

@@ -10,6 +10,7 @@ const fs     = require('fs');
 const path   = require('path');
 const crypto = require('crypto');
 const { creerCreneaux } = require('./creneaux-serveur');
+const { creerPush } = require('./push-serveur');
 
 const DEBUG     = process.env.DEBUG === '1';
 const HTTP_MODE = process.env.HTTP_MODE === '1';
@@ -203,20 +204,20 @@ function sharedManifest(content, host = '') {
 
 // Créneaux personnels (serveur commun seulement ; ailleurs ils restent dans le navigateur). Le dossier
 // vient de StateDirectory= du service systemd, le seul endroit où il a le droit d'écrire.
-const creneaux = SHARED && creerCreneaux({
-  dossier: process.env.MED_DATA_DIR || process.env.STATE_DIRECTORY || null,
-  journal: logAlways,
-  async verifierAcces(req, res, eleveId) {
-    const session = sessionFor(req, res);
-    await ensureSession(session);
-    const extraHeaders = { 'X-Token': req.headers['x-token'] };
-    if (req.headers['2fa-token']) extraHeaders['2fa-token'] = req.headers['2fa-token'];
-    const jour = new Date().toISOString().substring(0, 10);
-    const body = `data=${encodeURIComponent(JSON.stringify({ dateDebut: jour, dateFin: jour }))}`;
-    const r = await apiRequest(session, 'POST', `/v3/E/${eleveId}/emploidutemps.awp?verbe=get&v=${API_VERSION}`, body, extraHeaders);
-    return JSON.parse(r.body).code;
-  },
-});
+// Les notifications (rappels de créneaux) partagent ce dossier et ce contrôle d'accès.
+const DATA_DIR = process.env.MED_DATA_DIR || process.env.STATE_DIRECTORY || null;
+async function verifierAcces(req, res, eleveId) {
+  const session = sessionFor(req, res);
+  await ensureSession(session);
+  const extraHeaders = { 'X-Token': req.headers['x-token'] };
+  if (req.headers['2fa-token']) extraHeaders['2fa-token'] = req.headers['2fa-token'];
+  const jour = new Date().toISOString().substring(0, 10);
+  const body = `data=${encodeURIComponent(JSON.stringify({ dateDebut: jour, dateFin: jour }))}`;
+  const r = await apiRequest(session, 'POST', `/v3/E/${eleveId}/emploidutemps.awp?verbe=get&v=${API_VERSION}`, body, extraHeaders);
+  return JSON.parse(r.body).code;
+}
+const creneaux = SHARED && creerCreneaux({ dossier: DATA_DIR, journal: logAlways, verifierAcces });
+const push = SHARED && creerPush({ dossier: DATA_DIR, journal: logAlways, verifierAcces });
 
 const server = HTTP_MODE
   ? http.createServer()
@@ -239,6 +240,7 @@ server.on('request', async (req, res) => {
   const targetPath = parsedUrl.pathname + (parsedUrl.search || '');
 
   if (creneaux && await creneaux(req, res, parsedUrl.pathname)) return;
+  if (push && await push.route(req, res, parsedUrl.pathname)) return;
 
   // Endpoint CAS redirect — suit la redirection authentifiée et renvoie l'URL finale
   if (parsedUrl.pathname === '/cas-redirect' && req.method === 'GET') {
@@ -368,7 +370,7 @@ server.on('request', async (req, res) => {
 
   // Pour les fichiers statiques GET, pas besoin d'attendre le body
   const parsedPathOnly = parsedUrl.pathname;
-  const staticFiles2 = { '/': 'ecoledirecte.html', '/app.js': 'app.js', '/style.css': 'style.css', '/cache.js': 'cache.js', '/ecoledirecte.html': 'ecoledirecte.html', '/favicon.ico': 'favicon.ico', '/manifest.webmanifest': 'manifest.webmanifest', '/sw.js': 'sw.js', '/icon-192.png': 'icon-192.png', '/icon-512.png': 'icon-512.png', '/installation': 'installation.html' };
+  const staticFiles2 = { '/': 'ecoledirecte.html', '/app.js': 'app.js', '/notifications.js': 'notifications.js', '/style.css': 'style.css', '/cache.js': 'cache.js', '/ecoledirecte.html': 'ecoledirecte.html', '/favicon.ico': 'favicon.ico', '/manifest.webmanifest': 'manifest.webmanifest', '/sw.js': 'sw.js', '/icon-192.png': 'icon-192.png', '/icon-512.png': 'icon-512.png', '/installation': 'installation.html' };
   // Routes SPA — toute URL non-API non-statique sert l'app HTML (routeur côté client)
   const SPA_ROUTES = ['/accueil', '/edt', '/notes', '/devoirs', '/seances', '/messages', '/vie-scolaire', '/perso', '/memos', '/documents-parent', '/finances-parent', '/vie-scolaire-parent'];
   const isSpaRoute = SPA_ROUTES.includes(parsedPathOnly);
@@ -635,6 +637,7 @@ function registerPidFile() {
 
 server.listen(PORT, LISTEN_HOST, async () => {
   registerPidFile();
+  if (push) push.demarrer();
   const localUrl = SHARED ? `le réseau local, port ${PORT} (serveur commun)` : HTTP_MODE ? `http://localhost:${PORT}` : `https://monecoledirecte.local (port ${PORT})`;
   logAlways(`\n✅  Proxy Mon EcoleDirecte démarré sur ${localUrl}${DEBUG ? ' [MODE DEBUG]' : ''}\n`);
   if (DEBUG) {
