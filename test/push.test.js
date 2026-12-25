@@ -585,3 +585,58 @@ test('navigateur : un échec passager est réessayé une fois ; un refus du serv
   await assert.rejects(demander(), /refus/);
   assert.equal(appels, 5);
 });
+
+test('navigateur : déconnexion puis reconnexion, les choix sont remis ; aucun identifiant mémorisé', async () => {
+  const stock = new Map([['ed_session', JSON.stringify({ u: 'SECRET-ID', p: 'SECRET-MDP', fa: [] })]]);
+  const demandes = [];
+  let abonne = true, refus = false;
+  const abonnement = {
+    endpoint: 'https://fcm.googleapis.com/x', toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/x', keys: {} }),
+    options: { applicationServerKey: null }, unsubscribe: async () => { abonne = false; },
+  };
+  const gestionnaire = { getSubscription: async () => abonne ? abonnement : null, subscribe: async () => { abonne = true; return abonnement; } };
+  const contexte = {
+    console: { warn() {} }, token: 't', twoFaToken: '', getProxy: () => '', getEleveId: () => '11', URLSearchParams, atob,
+    accountData: { id: 7, typeCompte: '1' }, _childEleveView: null,
+    document: { body: { dataset: { shared: '1' } } }, window: { PushManager: true, Notification: true },
+    Notification: { permission: 'granted', requestPermission: async () => 'granted' },
+    navigator: { serviceWorker: { ready: Promise.resolve({ pushManager: gestionnaire }), addEventListener() {} } },
+    localStorage: { getItem: k => stock.get(k) ?? null, setItem: (k, v) => stock.set(k, v), removeItem: k => stock.delete(k) },
+    fetch: async (url, options) => {
+      demandes.push([url, options.body && JSON.parse(options.body)]);
+      if (url === '/push/compte' && refus) return { json: async () => ({ code: 502, message: 'panne' }) };
+      const data = url === '/push/appareil' ? { creneaux: false, messages: true, suivi: { 11: ['notes'] } } : { cle: 'AAAA' };
+      return { json: async () => ({ code: 200, data }) };
+    },
+  };
+  vm.createContext(contexte);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'notifications.js'), 'utf8'), contexte);
+
+  const fin = contexte.desabonnerNotifications();
+  contexte.accountData = null; // comme logout()
+  stock.delete('ed_session');
+  await fin;
+  assert.equal(abonne, false);
+  assert.deepEqual(demandes.map(d => d[0]), ['/push/appareil', '/push/desabonner']);
+  assert.doesNotMatch(stock.get('ed_notifs_P7'), /SECRET/);
+
+  // Un autre compte sur le même appareil n'hérite pas de ces choix
+  const connecter = id => {
+    contexte.accountData = { id, typeCompte: '1' };
+    stock.set('ed_session', JSON.stringify({ u: 'SECRET-ID', p: 'SECRET-MDP', fa: [] }));
+    demandes.length = 0;
+    return contexte.reappliquerNotifications();
+  };
+  await connecter(8);
+  assert.deepEqual(demandes, []);
+
+  refus = true;
+  await connecter(7);
+  assert.ok(stock.has('ed_notifs_P7'), 'échec : gardés pour la prochaine ouverture');
+
+  refus = false;
+  await connecter(7);
+  const [, envoye] = demandes.find(d => d[0] === '/push/compte');
+  assert.deepEqual([envoye.messages, envoye.suivi, envoye.identifiant], [true, { 11: ['notes'] }, 'SECRET-ID']);
+  assert.ok(!stock.has('ed_notifs_P7'));
+});

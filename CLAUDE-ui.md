@@ -118,6 +118,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - La première case qui demande au serveur de surveiller ouvre une confirmation qui dit ce qu'il gardera ; les identifiants viennent de `ed_session`. Ensuite (`etat.serveur`), cocher ne reconnecte plus
 - `.notif-avis` : raison d'un arrêt par le serveur (mot de passe changé, question de sécurité)
 - La déconnexion désabonne l'appareil (`desabonnerNotifications()` dans `logout()`), ce qui efface les identifiants si c'était le dernier
+- Les choix de l'appareil (créneaux, messages, suivi ; aucun identifiant) sont alors notés dans `localStorage` (`ed_notifs_{compte}`) et remis à la reconnexion du même compte par `reappliquerNotifications()` (`onLoggedIn()`), sans redemander l'accord ; en cas d'échec ils attendent l'ouverture suivante. `delai` et `apercu`, propres au compte, restent sur le serveur
 - Notification touchée : `sw.js` ouvre l'adresse (`/edt`, `/messages?maj`, `/notes?maj&eleve=…`), ou envoie `{type:'ouvrir'}` à la fenêtre ouverte. Le cache de l'onglet est d'abord effacé (`_oublierCache()`) et, sur un compte parent, la vue de l'enfant concerné est choisie (le compte parent pour ses messages)
 - Le navigateur intégré de Claude refuse notifications et service worker : réception à essayer sur un vrai appareil
 

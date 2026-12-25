@@ -53,16 +53,49 @@ async function _abonner() {
   return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: cle });
 }
 
+// Choix de l'appareil gardés dans le navigateur entre la déconnexion et la reconnexion, par compte.
+// Aucun identifiant : le serveur les efface toujours à la déconnexion.
+function _cleChoix(compte) { return compte?.id ? `ed_notifs_${compte.typeCompte === 'E' ? '' : 'P'}${compte.id}` : null; }
+
+let _desabonnement = Promise.resolve();
+
 // Appelé à la déconnexion, sans attendre : marche aussi session expirée.
-async function desabonnerNotifications() {
+function desabonnerNotifications() {
+  if (document.body.dataset.shared !== '1' || !_notifsDisponibles()) return _desabonnement;
+  const cle = _cleChoix(_compte()); // lu tout de suite : la déconnexion efface le compte juste après
+  return _desabonnement = (async () => {
+    try {
+      const abonnement = await _abonnement();
+      if (!abonnement) return;
+      const { endpoint } = abonnement;
+      await abonnement.unsubscribe(); // d'abord : même serveur injoignable, plus rien n'arrive
+      // Le serveur connaît encore l'appareil : noter ses choix avant de le retirer
+      try {
+        const { creneaux, messages, suivi } = await _appelPush('appareil', { endpoint });
+        if (cle && (creneaux || messages || Object.keys(suivi || {}).length)) localStorage.setItem(cle, JSON.stringify({ creneaux, messages, suivi }));
+      } catch (e) { console.warn('Choix des notifications non mémorisés :', e.message); }
+      await _appelPush('desabonner', { endpoint });
+    } catch (e) { console.warn('Désabonnement des notifications :', e.message); }
+  })();
+}
+
+// Appelé à chaque connexion : remet les choix d'avant la déconnexion, sans redemander l'accord déjà donné
+// sur cet appareil. En cas d'échec ils restent mémorisés, pour la prochaine ouverture.
+async function reappliquerNotifications() {
   if (document.body.dataset.shared !== '1' || !_notifsDisponibles()) return;
+  const compte = _compte();
+  const cle = _cleChoix(compte);
   try {
-    const abonnement = await _abonnement();
-    if (!abonnement) return;
-    const { endpoint } = abonnement;
-    await abonnement.unsubscribe(); // d'abord : même serveur injoignable, plus rien n'arrive
-    await _appelPush('desabonner', { endpoint });
-  } catch (e) { console.warn('Désabonnement des notifications :', e.message); }
+    await _desabonnement; // reconnexion rapide : ne pas croiser la déconnexion en cours
+    const choix = cle && JSON.parse(localStorage.getItem(cle) || 'null');
+    if (!choix || Notification.permission !== 'granted') return;
+    const suivi = choix.suivi || {};
+    if (choix.messages || Object.keys(suivi).length) await _confierAuServeur({ messages: !!choix.messages, suivi });
+    if (choix.creneaux && compte.typeCompte === 'E') {
+      await _appelPush(getEleveId(), { appareil: _appareil(await _abonner()) });
+    }
+    localStorage.removeItem(cle);
+  } catch (e) { console.warn('Notifications non réactivées :', e.message); }
 }
 
 // Demande au serveur de surveiller EcoleDirecte pour cet appareil : il reçoit les identifiants et les
@@ -152,6 +185,9 @@ async function renderNotifSettings(erreur = '') {
   // Exécute puis redessine d'après le serveur, qui fait foi.
   const agir = async (element, action) => {
     element.disabled = true;
+    // Un choix fait à la main l'emporte sur ceux qui attendaient d'être remis
+    const memoire = _cleChoix(_compte());
+    if (memoire) localStorage.removeItem(memoire);
     // Tourne jusqu'au redessin ; assez petit pour ne pas changer la hauteur de la ligne
     element.closest('label')?.appendChild(Object.assign(document.createElement('span'), { className: 'spinner notif-attente' }));
     bloc.querySelector('#notif-erreur').textContent = '';

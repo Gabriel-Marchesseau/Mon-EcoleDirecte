@@ -643,6 +643,7 @@ function onLoggedIn(data) {
     { id: 'viescolaire-parent', label: 'Vie scolaire' },
   ];
   _currentAccountId = acc.id || acc.idLogin || 'default';
+  reappliquerNotifications(); // ceux d'avant la dernière déconnexion, sans attendre
   _rebuildTabBar(TABS);
   if (isEleve) updateDevoirsTabCount();
   // Correspondances : visible pour les élèves et pour les parents ayant au moins un enfant
