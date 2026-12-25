@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const webPush = require('../web-push');
 const { creerPush, aRappeler, heureDeParis } = require('../push-serveur');
+const { creerCoffre } = require('../coffre');
+const { creerClientEd, texte } = require('../veilleur-ed');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -97,16 +99,21 @@ async function appel(url, corps, jeton = 'jeton-gabriel') {
 const creneaux = (liste, eleve = '11') => fs.writeFileSync(path.join(dir, `creneaux-${eleve}.json`), JSON.stringify(liste));
 const stock = () => JSON.parse(fs.readFileSync(path.join(dir, 'push-abonnements.json'), 'utf8'));
 
-test('clé publique stable ; abonnement, préférences et désabonnement', async () => {
+const etatDe = async endpoint => (await appel('/push/appareil', { endpoint }, null)).data;
+
+test('clé publique stable ; abonnement, réglages et désabonnement', async () => {
   const cle = (await appel('/push/cle', undefined, null)).data.cle;
   assert.equal(Buffer.from(cle, 'base64url').length, 65);
   assert.equal((await appel('/push/cle', undefined, null)).data.cle, cle);
 
   const tel = abonne();
-  assert.deepEqual((await appel('/push/11/etat', { endpoint: tel.endpoint })).data, { preferences: { creneaux: true, delai: 15 }, abonne: false });
+  assert.equal((await etatDe(tel.endpoint)).abonne, false);
   assert.equal((await appel('/push/11', { appareil: tel, preferences: { delai: 30 } })).data.abonne, true);
-  assert.deepEqual((await appel('/push/11/etat', { endpoint: tel.endpoint })).data, { preferences: { creneaux: true, delai: 30 }, abonne: true });
-  // Désabonnement sans jeton (session expirée)
+  const e = await etatDe(tel.endpoint);
+  assert.deepEqual([e.abonne, e.creneaux, e.messages, e.delai], [true, true, false, 30]);
+  // Réglages et désabonnement sans jeton (session expirée)
+  assert.equal((await appel('/push/appareil', { endpoint: tel.endpoint, delai: 5, creneaux: false }, null)).data.delai, 5);
+  assert.equal((await etatDe(tel.endpoint)).creneaux, false);
   assert.equal((await appel('/push/desabonner', { endpoint: tel.endpoint }, null)).code, 200);
   assert.deepEqual(stock()['11'].appareils, []);
 });
@@ -117,9 +124,9 @@ test('refus : sans jeton, élève d\'un autre, adresse inconnue, clés ou délai
   assert.equal((await appel('/push/12', { appareil: tel })).code, 403);
   assert.equal((await appel('/push/11', { appareil: { ...tel, endpoint: 'https://192.168.1.254/api' } })).code, 400);
   assert.equal((await appel('/push/11', { appareil: { ...tel, auth: 'court' } })).code, 400);
-  assert.equal((await appel('/push/11', { preferences: { delai: 7 } })).code, 400);
+  assert.equal((await appel('/push/11', { appareil: tel, preferences: { delai: 7 } })).code, 400);
   assert.equal((await appel('/push/11', 'pas du json')).code, 400);
-  assert.equal((await appel('/push/11/essai', { endpoint: tel.endpoint })).code, 404);
+  assert.equal((await appel('/push/appareil/essai', { endpoint: tel.endpoint })).code, 404);
   assert.ok(!fs.existsSync(path.join(dir, 'push-abonnements.json')));
 });
 
@@ -133,10 +140,19 @@ test('un appareil ne reçoit que le dernier compte qui l\'a abonné', async () =
 test('notification d\'essai', async () => {
   const tel = abonne();
   await appel('/push/11', { appareil: tel });
-  assert.equal((await appel('/push/11/essai', { endpoint: tel.endpoint })).code, 200);
+  assert.equal((await appel('/push/appareil/essai', { endpoint: tel.endpoint })).code, 200);
   assert.equal(envois.length, 1);
   reponseService = () => 403;
-  assert.equal((await appel('/push/11/essai', { endpoint: tel.endpoint })).code, 502);
+  assert.equal((await appel('/push/appareil/essai', { endpoint: tel.endpoint })).code, 502);
+});
+
+test('fichier du lot 1 : les abonnés gardent leurs rappels', async () => {
+  const tel = abonne();
+  fs.writeFileSync(path.join(dir, 'push-abonnements.json'), JSON.stringify({ 11: { preferences: { creneaux: true, delai: 15 }, appareils: [tel], envoyes: {} } }));
+  creneaux([CRENEAU]);
+  horloge = a('16:45');
+  await push.verifier();
+  assert.equal(envois.length, 1);
 });
 
 test('rappel envoyé une seule fois à chaque appareil du compte ; de nouveau si le créneau est déplacé', async () => {
@@ -159,7 +175,9 @@ test('rappel envoyé une seule fois à chaque appareil du compte ; de nouveau si
 
 test('rappels désactivés : rien ne part', async () => {
   creneaux([CRENEAU]);
-  await appel('/push/11', { appareil: abonne(), preferences: { creneaux: false } });
+  const tel = abonne();
+  await appel('/push/11', { appareil: tel });
+  await appel('/push/appareil', { endpoint: tel.endpoint, creneaux: false });
   horloge = a('16:50');
   await push.verifier();
   assert.equal(envois.length, 0);
@@ -192,6 +210,202 @@ test('un fichier de créneaux abîmé n\'arrête pas les rappels des autres él�
   horloge = a('16:45');
   await push.verifier();
   assert.deepEqual(envois.map(e => e.appareil), ['emilie']);
+});
+
+// ── Nouveaux messages ──────────────────────────────────────────────────────
+const SECRETS = { identifiant: 'SECRET-ID', motdepasse: 'SECRET-MDP', fa: [{ cn: 'SECRET-CN', cv: 'SECRET-CV' }] };
+let ed, cleCoffre;
+
+function fauxEd() {
+  const f = { messages: [{ id: 1, lu: false, de: 'Mme Ancienne', objet: 'Déjà là' }], codeLogin: 200, connexions: [], jetonValide: true, panne: false, eleve: false };
+  f.connecter = async secrets => {
+    if (f.panne) throw new Error('réseau coupé');
+    f.connexions.push(secrets);
+    f.jetonValide = true;
+    return f.codeLogin === 200 ? { code: 200, connexion: { id: f.eleve ? 11 : 7, eleve: f.eleve } } : { code: f.codeLogin, message: 'refus' };
+  };
+  f.recus = async () => f.jetonValide ? { code: 200, messages: f.messages } : { code: 520 };
+  return f;
+}
+function demarrerMessages() {
+  ed = fauxEd();
+  cleCoffre ||= crypto.randomBytes(32);
+  push = creerPush({
+    dossier: dir, journal: m => journal.push(m), ed, coffre: creerCoffre({ dossier: dir, cle: cleCoffre }),
+    verifierAcces: async () => 200,
+    envoyer: async (appareil, charge) => { envois.push({ appareil: appareil.endpoint.split('/').pop(), charge }); return reponseService(appareil); },
+    maintenant: () => horloge,
+  });
+}
+const activer = tel => appel('/push/compte', { appareil: tel, ...SECRETS }, null);
+const coffreBrut = () => fs.readFileSync(path.join(dir, 'coffre.json'), 'utf8');
+const plusTard = async (minutes = 15) => { horloge += minutes * 60000; await push.relever(); };
+const nouveau = (id, extra) => ({ id, lu: false, de: 'M. Prof', objet: 'Sortie SECRETE', ...extra });
+
+test('messages : identifiants vérifiés puis chiffrés, les messages déjà là ne sont pas annoncés', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  const r = await activer(tel);
+  assert.deepEqual([r.code, r.data.messages, r.data.creneaux], [200, true, false]);
+  assert.doesNotMatch(coffreBrut() + fs.readFileSync(path.join(dir, 'push-abonnements.json'), 'utf8'), /SECRET/);
+  await plusTard();
+  assert.equal(envois.length, 0);
+});
+
+test('nouveau message : annoncé une fois, sans contenu sauf si demandé ; pas les messages lus', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  await activer(tel);
+  ed.messages = [nouveau(2), nouveau(3, { lu: true }), ...ed.messages];
+  await plusTard(5);
+  assert.equal(envois.length, 0, 'moins de 15 minutes');
+  await plusTard(10);
+  await plusTard();
+  assert.equal(envois.length, 1);
+  assert.equal(envois[0].charge.titre, 'Nouveau message');
+  assert.doesNotMatch(JSON.stringify(envois[0].charge), /SECRETE|Prof/);
+  assert.equal(envois[0].charge.url, '/messages?maj');
+
+  await appel('/push/appareil', { endpoint: tel.endpoint, apercu: true });
+  ed.messages = [nouveau(4), nouveau(5), ...ed.messages];
+  await plusTard();
+  assert.equal(envois[1].charge.titre, '2 nouveaux messages');
+  assert.match(envois[1].charge.corps, /M\. Prof : Sortie SECRETE/);
+});
+
+test('envoi impossible : le message est annoncé au passage suivant', async () => {
+  demarrerMessages();
+  await activer(abonne());
+  ed.messages = [nouveau(2), ...ed.messages];
+  reponseService = () => 500;
+  await plusTard();
+  reponseService = () => 201;
+  await plusTard();
+  await plusTard();
+  assert.equal(envois.length, 2);
+});
+
+test('rien entre 21 h et 7 h', async () => {
+  demarrerMessages();
+  await activer(abonne());
+  ed.messages = [nouveau(2), ...ed.messages];
+  horloge = a('20:50');
+  await plusTard(20); // 21:10
+  horloge = a('05:00') + 24 * 3600000; // le lendemain
+  await push.relever();
+  assert.equal(envois.length, 0);
+  horloge = a('07:00') + 24 * 3600000;
+  await push.relever();
+  assert.equal(envois.length, 1);
+});
+
+test('jeton refusé : reconnexion avec les identifiants gardés ; après un redémarrage aussi', async () => {
+  demarrerMessages();
+  await activer(abonne());
+  ed.jetonValide = false;
+  await plusTard();
+  assert.equal(ed.connexions.length, 2);
+  assert.deepEqual(ed.connexions[1], { ...SECRETS, jeton2fa: '' });
+  demarrerMessages(); // nouveau processus : connexion en mémoire perdue
+  ed.messages = [nouveau(2), ...ed.messages];
+  await plusTard();
+  assert.equal(ed.connexions.length, 1);
+  assert.equal(envois.length, 1);
+});
+
+for (const [code, motif] of [[505, 'refuse la connexion'], [250, 'question de sécurité']]) {
+  test(`connexion refusée (${code}) : une seule tentative, identifiants effacés, appareil prévenu`, async () => {
+    demarrerMessages();
+    const tel = abonne();
+    await activer(tel);
+    ed.jetonValide = false;
+    ed.codeLogin = code;
+    await plusTard();
+    await plusTard();
+    await plusTard();
+    assert.equal(ed.connexions.length, 2);
+    assert.equal(coffreBrut().trim(), '{}');
+    assert.match(envois[0].charge.corps, new RegExp(motif));
+    assert.equal(envois.length, 1);
+    const e = await etatDe(tel.endpoint);
+    assert.equal(e.messages, false);
+    assert.match(e.avis, new RegExp(motif));
+  });
+}
+
+test('panne passagère : trois refus avant d\'abandonner ; réseau coupé : jamais', async () => {
+  demarrerMessages();
+  await activer(abonne());
+  ed.jetonValide = false;
+  ed.panne = true;
+  for (let i = 0; i < 5; i++) await plusTard();
+  assert.notEqual(coffreBrut().trim(), '{}');
+  ed.panne = false;
+  ed.codeLogin = 500;
+  await plusTard(); await plusTard();
+  assert.notEqual(coffreBrut().trim(), '{}');
+  await plusTard();
+  assert.equal(coffreBrut().trim(), '{}');
+});
+
+test('identifiants effacés dès qu\'aucun appareil ne veut les messages', async () => {
+  demarrerMessages();
+  const [tel, tablette] = [abonne('tel'), abonne('tablette')];
+  await activer(tel);
+  await activer(tablette);
+  await appel('/push/desabonner', { endpoint: tel.endpoint }, null);
+  assert.notEqual(coffreBrut().trim(), '{}');
+  await appel('/push/appareil', { endpoint: tablette.endpoint, messages: false }, null);
+  assert.equal(coffreBrut().trim(), '{}');
+});
+
+test('activation refusée : rien n\'est gardé ; messages jamais activés sans identifiants', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  ed.codeLogin = 505;
+  const r = await activer(tel);
+  assert.equal(r.code, 400);
+  assert.match(r.message, /mot de passe/);
+  assert.ok(!fs.existsSync(path.join(dir, 'coffre.json')));
+  await appel('/push/11', { appareil: tel });
+  await appel('/push/appareil', { endpoint: tel.endpoint, messages: true });
+  assert.equal((await etatDe(tel.endpoint)).messages, false);
+});
+
+test('sans clé sur le serveur, les messages ne sont pas proposés', async () => {
+  const sans = await etatDe('');
+  assert.equal(sans.messagesPossibles, false);
+  assert.equal((await activer(abonne())).code, 503);
+});
+
+test('coffre : une entrée ne se déchiffre ni sous un autre compte ni avec une autre clé', () => {
+  const coffre = creerCoffre({ dossier: dir, cle: crypto.randomBytes(32) });
+  coffre.garder('P7', SECRETS);
+  assert.deepEqual(coffre.lire('P7'), SECRETS);
+  const tout = JSON.parse(coffreBrut());
+  fs.writeFileSync(path.join(dir, 'coffre.json'), JSON.stringify({ ...tout, 11: tout.P7 }));
+  assert.equal(coffre.lire('11'), null);
+  assert.equal(creerCoffre({ dossier: dir, cle: crypto.randomBytes(32) }).lire('P7'), null);
+});
+
+test('client EcoleDirecte : GTK neuf, adresse des parents et des élèves, lecture seule, entités décodées', async () => {
+  for (const [typeCompte, base] of [['1', 'familles'], ['E', 'eleves']]) {
+    const appels = [];
+    const client = creerClientEd({
+      apiVersion: '9', newSession: () => ({ neuve: true }), initSession: async s => { appels.push(['gtk', s.neuve]); },
+      apiRequest: async (session, methode, chemin, corps, entetes) => {
+        appels.push([methode, chemin, entetes]);
+        return { status: 200, body: JSON.stringify(chemin.includes('login') ? { code: 200, token: 'J', data: { accounts: [{ id: 7, typeCompte }] } }
+          : { code: 200, data: { messages: { received: [{ id: 1, read: false, subject: 'R&eacute;union &#39;CM2&#39;', from: { civilite: 'M.', nom: 'Prof' } }] } } }) };
+      },
+    });
+    const r = await client.connecter({ ...SECRETS, jeton2fa: 'F' });
+    assert.deepEqual((await client.recus(r.connexion)).messages, [{ id: 1, lu: false, objet: 'Réunion \'CM2\'', de: 'M. Prof' }]);
+    assert.deepEqual(appels[0], ['gtk', true]);
+    assert.match(appels[2][1], new RegExp(`^/v3/${base}/7/messages\\.awp\\?.*typeRecuperation=received.*verbe=get`));
+    assert.deepEqual(appels[2][2], { 'X-Token': 'J', '2fa-token': 'F' });
+  }
+  assert.equal(texte('&inconnu; &#x41;'), '&inconnu; A');
 });
 
 test('envoi réel : requête chiffrée et signée vers le service de l\'abonnement', async () => {

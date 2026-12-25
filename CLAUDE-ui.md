@@ -110,10 +110,12 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Un nouveau réglage : dans l'onglet qui convient, ou un nouvel onglet dans `openSettingsDialog()`
 
 ## Paramètres — Notifications (serveur commun)
-- Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun. Compte élève seulement pour l'instant ; les autres lisent une phrase d'explication
-- Case « sur cet appareil », délai (du compte), essai. Appliqués aussitôt, sans « Valider »
-- La déconnexion désabonne l'appareil (`desabonnerNotifications()` dans `logout()`)
-- Notification touchée : `sw.js` ouvre `/edt`, ou envoie `{type:'ouvrir'}` à la fenêtre ouverte, qui montre la semaine du créneau
+- Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun
+- « Rappels de créneaux » + délai (compte élève, hors vue enfant) ; « Nouveaux messages » (compte connecté, élève ou parent) + « Afficher l'expéditeur et l'objet » ; essai. Appliqués aussitôt, sans « Valider » ; l'état affiché vient du serveur
+- Cocher les messages demande une confirmation qui dit ce que le serveur gardera ; les identifiants viennent de `ed_session`
+- `.notif-avis` : raison d'un arrêt par le serveur (mot de passe changé, question de sécurité)
+- La déconnexion désabonne l'appareil (`desabonnerNotifications()` dans `logout()`), ce qui efface les identifiants si c'était le dernier
+- Notification touchée : `sw.js` ouvre l'adresse (`/edt`, `/messages?maj`), ou envoie `{type:'ouvrir'}` à la fenêtre ouverte ; pour les messages, le cache de la liste est d'abord effacé (`_oublierMessages()`)
 - Le navigateur intégré de Claude refuse notifications et service worker : réception à essayer sur un vrai appareil
 
 ## Paramètres — « Tester l'API EcoleDirecte »

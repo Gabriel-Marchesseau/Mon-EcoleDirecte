@@ -1,6 +1,6 @@
-// Notifications (serveur commun seulement) : bloc des Paramètres, abonnement de l'appareil et ouverture
+// Notifications (serveur commun seulement) : onglet des Paramètres, abonnement de l'appareil et ouverture
 // depuis une notification. Côté serveur : push-serveur.js ; réception : sw.js.
-// Lot 1 : rappels des créneaux personnels, donc compte élève seulement.
+// Rappels de créneaux : compte élève. Nouveaux messages : le compte connecté, élève ou parent.
 
 function _notifsDisponibles() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
 
@@ -56,71 +56,107 @@ async function desabonnerNotifications() {
   } catch (e) { console.warn('Désabonnement des notifications :', e.message); }
 }
 
+// Active les messages sur cet appareil : le serveur reçoit les identifiants et les garde chiffrés.
+async function _activerMessages(preferences) {
+  const session = JSON.parse(localStorage.getItem('ed_session') || 'null');
+  if (!session?.u || !session?.p) throw new Error('identifiants absents, reconnectez-vous');
+  const abonnement = await _abonner();
+  return _appelPush('compte', {
+    appareil: _appareil(abonnement), preferences,
+    identifiant: session.u, motdepasse: session.p, fa: session.fa || [], jeton2fa: twoFaToken,
+  });
+}
+
+const _CONSENTEMENT_MESSAGES = 'Pour vous prévenir appli fermée, le serveur de la maison gardera votre identifiant, votre mot de passe et votre réponse de sécurité EcoleDirecte (chiffrés), et consultera vos messages toutes les 15 minutes de 7 h à 21 h.\n\nIls sont effacés quand vous désactivez cette option. Continuer ?';
+
 // Remplit #settings-notifs (dialog des Paramètres). Les choix s'appliquent aussitôt.
-async function renderNotifSettings() {
+async function renderNotifSettings(statut = '') {
   const bloc = document.getElementById('settings-notifs');
   if (!bloc || document.body.dataset.shared !== '1') return;
   bloc.hidden = false;
   const info = texte => { bloc.innerHTML = `<div class="info">${texte}</div>`; };
-  if (!_creneauxActifs()) return info('Pour l\'instant, seuls les comptes élèves reçoivent des notifications (rappels de créneaux).');
   if (!_notifsDisponibles()) return info('Ce navigateur ne gère pas les notifications.');
   if (Notification.permission === 'denied') return info('Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur.');
-  if (!token || sessionExpired) return info('Connexion à EcoleDirecte nécessaire.');
 
-  const eleveId = getEleveId();
-  info('Chargement…');
+  if (!statut) info('Chargement…');
   let etat;
   try {
     const abonnement = await _abonnement();
-    etat = await _appelPush(`${eleveId}/etat`, { endpoint: abonnement?.endpoint || '' });
+    etat = await _appelPush('appareil', { endpoint: abonnement?.endpoint || '' });
   } catch (e) { return info(`Réglages indisponibles : ${e.message}.`); }
 
-  const { delai, creneaux } = etat.preferences;
-  const actif = etat.abonne && creneaux && Notification.permission === 'granted';
+  const permis = Notification.permission === 'granted';
+  const rappels = permis && etat.creneaux;
+  const messages = permis && etat.messages;
+  const eleve = _creneauxActifs();
+  const connecte = token && !sessionExpired;
+  const coche = v => v ? ' checked' : '';
   const options = [[0, 'à l\'heure'], [5, '5 min avant'], [15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant']]
-    .map(([v, t]) => `<option value="${v}"${v === delai ? ' selected' : ''}>${t}</option>`).join('');
+    .map(([v, t]) => `<option value="${v}"${v === etat.delai ? ' selected' : ''}>${t}</option>`).join('');
   bloc.innerHTML = `
-    <label><input type="checkbox" id="notif-actif"${actif ? ' checked' : ''}> Rappels de créneaux sur cet appareil</label>
-    <label>Me prévenir <select id="notif-delai">${options}</select></label>
-    <button id="notif-essai" class="btn"${actif ? '' : ' disabled'}>Envoyer une notification d'essai</button>
+    <div class="info">Sur cet appareil :</div>
+    ${eleve ? `<label><input type="checkbox" id="notif-creneaux"${coche(rappels)}${connecte || rappels ? '' : ' disabled'}> Rappels de créneaux</label>
+    <label class="notif-option">Me prévenir <select id="notif-delai">${options}</select></label>` : ''}
+    ${etat.messagesPossibles ? `<label><input type="checkbox" id="notif-messages"${coche(messages)}${connecte || messages ? '' : ' disabled'}> Nouveaux messages${_childEleveView ? ' (de votre compte)' : ''}</label>
+    <label class="notif-option"><input type="checkbox" id="notif-apercu"${coche(etat.apercu)}${messages ? '' : ' disabled'}> Afficher l'expéditeur et l'objet</label>` : ''}
+    ${etat.avis ? '<div class="info notif-avis"></div>' : ''}
+    <button id="notif-essai" class="btn"${rappels || messages ? '' : ' disabled'}>Envoyer une notification d'essai</button>
     <div id="notif-status" class="info" role="status"></div>`;
-
-  const case_ = bloc.querySelector('#notif-actif');
-  const liste = bloc.querySelector('#notif-delai');
-  const essai = bloc.querySelector('#notif-essai');
+  if (etat.avis) bloc.querySelector('.notif-avis').textContent = etat.avis;
   const status = bloc.querySelector('#notif-status');
-  const agir = async (element, texte, action) => {
-    element.disabled = true;
-    status.textContent = '';
-    try { await action(); status.textContent = texte; return true; }
-    catch (e) { status.textContent = `Échec : ${e.message}.`; return false; }
-    finally { element.disabled = false; }
-  };
+  status.textContent = statut;
 
-  case_.onchange = async () => {
-    const voulu = case_.checked;
-    const fait = await agir(case_, voulu ? 'Rappels activés sur cet appareil.' : 'Rappels désactivés sur cet appareil.', async () => {
-      if (voulu) {
-        const abonnement = await _abonner();
-        await _appelPush(eleveId, { appareil: _appareil(abonnement), preferences: { creneaux: true, delai: Number(liste.value) } });
-      } else await desabonnerNotifications();
-    });
-    if (!fait) case_.checked = !voulu;
-    essai.disabled = !case_.checked;
+  const endpoint = async () => (await _abonnement())?.endpoint || '';
+  // Exécute puis redessine d'après le serveur, qui fait foi.
+  const agir = async (element, attente, texte, action) => {
+    element.disabled = true;
+    status.textContent = attente;
+    let message = texte;
+    try { await action(); }
+    catch (e) { message = `Échec : ${e.message}.`; }
+    await renderNotifSettings(message);
   };
-  liste.onchange = () => agir(liste, 'Délai enregistré.', () => _appelPush(eleveId, { preferences: { delai: Number(liste.value) } }));
-  essai.onclick = () => agir(essai, 'Essai envoyé.', async () => {
-    const abonnement = await _abonnement();
-    await _appelPush(`${eleveId}/essai`, { endpoint: abonnement?.endpoint || '' });
+  // Décocher le dernier type désabonne le navigateur
+  const retirer = async type => {
+    const e = await _appelPush('appareil', { endpoint: await endpoint(), [type]: false });
+    if (!e.creneaux && !e.messages) await desabonnerNotifications();
+  };
+  const brancher = (id, evenement, fonction) => { const el = bloc.querySelector(id); if (el) el[evenement] = () => fonction(el); };
+
+  brancher('#notif-creneaux', 'onchange', el => agir(el, '', el.checked ? 'Rappels activés sur cet appareil.' : 'Rappels désactivés sur cet appareil.', async () => {
+    if (!el.checked) return retirer('creneaux');
+    const delai = Number(bloc.querySelector('#notif-delai').value);
+    const abonnement = await _abonner();
+    await _appelPush(getEleveId(), { appareil: _appareil(abonnement), preferences: { delai } });
+  }));
+  brancher('#notif-messages', 'onchange', el => {
+    if (el.checked && !window.confirm(_CONSENTEMENT_MESSAGES)) { el.checked = false; return; }
+    return agir(el, el.checked ? 'Vérification auprès d\'EcoleDirecte…' : '', el.checked ? 'Messages activés sur cet appareil.' : 'Messages désactivés sur cet appareil.',
+      () => el.checked ? _activerMessages() : retirer('messages'));
   });
+  // Sans abonnement, le délai choisi sera envoyé à l'activation
+  if (etat.abonne) brancher('#notif-delai', 'onchange', el => agir(el, '', 'Délai enregistré.', async () => _appelPush('appareil', { endpoint: await endpoint(), delai: Number(el.value) })));
+  brancher('#notif-apercu', 'onchange', el => agir(el, '', 'Réglage enregistré.', async () => _appelPush('appareil', { endpoint: await endpoint(), apercu: el.checked })));
+  brancher('#notif-essai', 'onclick', el => agir(el, '', 'Essai envoyé.', async () => _appelPush('appareil/essai', { endpoint: await endpoint() })));
 }
+
+// Ouvert depuis une notification de message : la liste gardée en cache daterait d'avant.
+function _oublierMessages() {
+  let compte = accountData;
+  try { compte ||= JSON.parse(localStorage.getItem('ed_session') || 'null')?.accountData; } catch {}
+  const acc = compte?.accounts ? compte.accounts[0] : compte;
+  const id = _childEleveView?.id || acc?.id;
+  return id ? edCache.delete(`messages:${id}:`) : Promise.resolve();
+}
+if (typeof location !== 'undefined' && location.pathname === '/messages' && location.search === '?maj') _oublierMessages();
 
 // Notification touchée alors que l'appli est ouverte (cf. sw.js)
 if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
-  navigator.serviceWorker.addEventListener('message', e => {
+  navigator.serviceWorker.addEventListener('message', async e => {
     if (e.data?.type !== 'ouvrir') return;
-    const onglet = ROUTE_TO_TAB[e.data.url];
+    const onglet = ROUTE_TO_TAB[e.data.url.split('?')[0]];
     if (!onglet || !_currentTabs.some(t => t.id === onglet)) return;
+    if (onglet === 'messages') await _oublierMessages();
     switchTab(onglet);
     if (onglet === 'edt' && e.data.date) _afficherSemaineDe(e.data.date);
   });

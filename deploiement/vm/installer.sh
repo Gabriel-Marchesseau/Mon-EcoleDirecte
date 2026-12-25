@@ -26,6 +26,8 @@ grep -q '\b3131\b' <<< "$(nft list ruleset)" ||
 etape "Compte et fichiers"
 id ecoledirecte >/dev/null 2>&1 || useradd --system --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin ecoledirecte
 install -d -m 755 "$CONF"
+# Cle des identifiants gardes pour les notifications de messages. Jamais remplacee : ils seraient perdus.
+[ -s "$CONF/coffre.key" ] || (umask 077; head -c 32 /dev/urandom > "$CONF/coffre.key")
 rm -rf "$APP.nouveau"
 cp -r "$SRC" "$APP.nouveau"
 chown -R root:root "$APP.nouveau"

@@ -304,6 +304,9 @@
   .settings-notifs { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
   .settings-notifs[hidden] { display: none; }
   .settings-notifs .info { font-size: 13px; color: var(--text3); }
+  .settings-notifs .notif-option { padding-left: 24px; }
+  .settings-notifs .notif-avis { color: #b45309; font-weight: 500; }
+  body.dark .settings-notifs .notif-avis { color: #f59e0b; }
   .settings-notifs label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .settings-notifs select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; }
   .settings-notifs .btn { height: 34px; font-size: 13px; padding: 0 14px; width: 100%; color: var(--text); }

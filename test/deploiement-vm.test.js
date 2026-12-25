@@ -68,3 +68,11 @@ test('deployer.ps1 refuse de partir avec des modifications non committees', { sk
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('la cle des identifiants est creee avant le demarrage, lisible par root seul, et transmise au service', () => {
+  assert.match(read('mon-ecoledirecte.service'), /^LoadCredential=coffre:\/etc\/mon-ecoledirecte\/coffre\.key$/m);
+  const installer = read('installer.sh');
+  assert.match(installer, /\[ -s "\$CONF\/coffre\.key" \] \|\| \(umask 077; head -c 32 \/dev\/urandom > "\$CONF\/coffre\.key"\)/);
+  assert.ok(installer.indexOf('coffre.key') < installer.indexOf('systemctl start mon-ecoledirecte'));
+  assert.ok(proxy.includes("'coffre'") && proxy.includes('CREDENTIALS_DIRECTORY'));
+});

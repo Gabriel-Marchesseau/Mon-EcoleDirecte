@@ -16,7 +16,9 @@ ExecStart=/opt/node/bin/node /opt/mon-ecoledirecte/proxy.js
 Restart=always
 RestartSec=10
 
-# Aucun identifiant ici : chacun se connecte depuis son navigateur, qui garde sa session.
+# Aucun identifiant ici : chacun se connecte depuis son navigateur, qui garde sa session. Ceux des
+# personnes qui activent les notifications de messages sont gardes chiffres dans le dossier de donnees ;
+# la cle (lisible par root seul, creee par installer.sh) est transmise au service par systemd.
 Environment=MED_SHARED=1
 Environment=MED_TLS_CERT=/etc/mon-ecoledirecte/tls/fullchain.pem
 Environment=MED_TLS_KEY=/etc/mon-ecoledirecte/tls/privkey.pem
@@ -25,6 +27,7 @@ Environment=MED_TLS_KEY=/etc/mon-ecoledirecte/tls/privkey.pem
 # STATE_DIRECTORY. Garde d'une mise a jour a l'autre.
 StateDirectory=mon-ecoledirecte
 StateDirectoryMode=0700
+LoadCredential=coffre:/etc/mon-ecoledirecte/coffre.key
 
 # Le serveur ne peut rien ecrire d'autre sur le disque et n'a aucun droit particulier.
 NoNewPrivileges=yes

@@ -11,6 +11,8 @@ const path   = require('path');
 const crypto = require('crypto');
 const { creerCreneaux } = require('./creneaux-serveur');
 const { creerPush } = require('./push-serveur');
+const { creerCoffre } = require('./coffre');
+const { creerClientEd } = require('./veilleur-ed');
 
 const DEBUG     = process.env.DEBUG === '1';
 const HTTP_MODE = process.env.HTTP_MODE === '1';
@@ -217,7 +219,16 @@ async function verifierAcces(req, res, eleveId) {
   return JSON.parse(r.body).code;
 }
 const creneaux = SHARED && creerCreneaux({ dossier: DATA_DIR, journal: logAlways, verifierAcces });
-const push = SHARED && creerPush({ dossier: DATA_DIR, journal: logAlways, verifierAcces });
+// Notifications de messages : la clé des identifiants gardés est transmise par systemd (LoadCredential=coffre).
+function cleDuCoffre() {
+  try { return fs.readFileSync(path.join(process.env.CREDENTIALS_DIRECTORY || '', 'coffre')); }
+  catch { return null; } // sans clé, les rappels de créneaux marchent quand même
+}
+const push = SHARED && creerPush({
+  dossier: DATA_DIR, journal: logAlways, verifierAcces,
+  coffre: creerCoffre({ dossier: DATA_DIR, cle: process.env.CREDENTIALS_DIRECTORY ? cleDuCoffre() : null }),
+  ed: creerClientEd({ newSession, initSession, apiRequest, apiVersion: API_VERSION }),
+});
 
 const server = HTTP_MODE
   ? http.createServer()
