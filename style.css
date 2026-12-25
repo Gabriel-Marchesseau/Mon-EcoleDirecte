@@ -117,9 +117,9 @@
   #devoir-detail-panel li { margin-bottom: 2px; }
 
   /* Listes dans les éditeurs contenteditable et les panels de visualisation */
-  [contenteditable] ul, #memo-detail-panel ul, #message-detail-panel ul { padding-left: 1.4em; margin: 4px 0; list-style: disc; }
-  [contenteditable] ol, #memo-detail-panel ol, #message-detail-panel ol { padding-left: 1.4em; margin: 4px 0; list-style: decimal; }
-  [contenteditable] li, #memo-detail-panel li, #message-detail-panel li { margin-bottom: 2px; }
+  [contenteditable] ul, #message-detail-panel ul { padding-left: 1.4em; margin: 4px 0; list-style: disc; }
+  [contenteditable] ol, #message-detail-panel ol { padding-left: 1.4em; margin: 4px 0; list-style: decimal; }
+  [contenteditable] li, #message-detail-panel li { margin-bottom: 2px; }
 
   /* Neutraliser les styles inline d'EcoleDirecte dans le contenu des messages */
   #message-detail-panel #msg-dialog-content,
@@ -183,13 +183,13 @@
   body.dark .freshness-label.stale { color: #f59e0b; }
   /* Filtres toggle : inactif en --text3 (--text4 était illisible), actif en bleu — mêmes couleurs que .pj-badge (light / dark).
      --bg3 seul se confondait avec le fond, surtout en dark (#2a2a2a sur #1a1a1a). */
-  #devoirs-hide-done, #devoirs-interro-only, #msg-unread-only, #memos-hide-done, #memos-hide-expires { color: var(--text3); background: transparent; transition: color 0.15s, background 0.15s; padding: 4px 10px; border-radius: 6px; height: 34px; font-size: 13px; font-weight: 500; }
-  #devoirs-hide-done:hover, #devoirs-interro-only:hover, #msg-unread-only:hover, #memos-hide-done:hover, #memos-hide-expires:hover { color: var(--text2); background: var(--bg4); }
-  #devoirs-hide-done[aria-pressed="true"], #devoirs-interro-only[aria-pressed="true"], #msg-unread-only[aria-pressed="true"], #memos-hide-done[aria-pressed="true"], #memos-hide-expires[aria-pressed="true"] { color: #1d4ed8; background: #eff6ff; }
+  #devoirs-hide-done, #devoirs-interro-only, #msg-unread-only { color: var(--text3); background: transparent; transition: color 0.15s, background 0.15s; padding: 4px 10px; border-radius: 6px; height: 34px; font-size: 13px; font-weight: 500; }
+  #devoirs-hide-done:hover, #devoirs-interro-only:hover, #msg-unread-only:hover { color: var(--text2); background: var(--bg4); }
+  #devoirs-hide-done[aria-pressed="true"], #devoirs-interro-only[aria-pressed="true"], #msg-unread-only[aria-pressed="true"] { color: #1d4ed8; background: #eff6ff; }
   .vsp-cat-filter-btn { color: var(--text3); background: transparent; border: none; cursor: pointer; transition: color 0.15s, background 0.15s; padding: 4px 10px; border-radius: 6px; height: 30px; font-size: 12px; font-weight: 500; white-space: nowrap; }
   .vsp-cat-filter-btn:hover { color: var(--text2); background: var(--bg4); }
   .vsp-cat-filter-btn[aria-pressed="true"] { color: #1d4ed8; background: #eff6ff; }
-  body.dark #devoirs-hide-done[aria-pressed="true"], body.dark #devoirs-interro-only[aria-pressed="true"], body.dark #msg-unread-only[aria-pressed="true"], body.dark #memos-hide-done[aria-pressed="true"], body.dark #memos-hide-expires[aria-pressed="true"], body.dark .vsp-cat-filter-btn[aria-pressed="true"] { color: #93c5fd; background: #1e3a5f; }
+  body.dark #devoirs-hide-done[aria-pressed="true"], body.dark #devoirs-interro-only[aria-pressed="true"], body.dark #msg-unread-only[aria-pressed="true"], body.dark .vsp-cat-filter-btn[aria-pressed="true"] { color: #93c5fd; background: #1e3a5f; }
   /* Recherche dans les messages : mêmes bordure et fond que #contact-search, hauteur des voisins (34px) */
   #msg-search { flex: 0 1 200px; min-width: 120px; height: 34px; box-sizing: border-box; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg2); color: var(--text); font-size: 13px; font-family: inherit; outline: none; }
   #msg-search:focus { border-color: #aaa; }
@@ -497,7 +497,6 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
   /* Toolbars masquées quand le détail est affiché */
   #panel-messages:has(.split-pane.show-detail) .msg-toolbar     { display: none !important; }
   #panel-devoirs:has(.split-pane.show-detail)  .devoirs-toolbar { display: none !important; }
-  #panel-memos:has(.split-pane.show-detail)    .memos-toolbar   { display: none !important; }
   #panel-documents-parent:has(.split-pane.show-detail) #vsp-doc-toolbar { display: none !important; }
 }
 

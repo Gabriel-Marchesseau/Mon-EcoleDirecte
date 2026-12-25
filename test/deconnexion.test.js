@@ -1,7 +1,7 @@
-// Deconnexion : les memos (qui n'existent que dans le navigateur) sont gardes, le reste du cache est efface.
+// Deconnexion : le cache est efface, sauf les creneaux personnels (ils n'existent que dans le navigateur).
 //
 // Le VRAI objet edCache (ecoledirecte.html) et le VRAI code de app.js (logout, enterExpiredMode,
-// forceRefresh, memos) tournent dans un contexte `vm`, avec un faux IndexedDB en memoire et un faux
+// forceRefresh) tournent dans un contexte `vm`, avec un faux IndexedDB en memoire et un faux
 // document minimal : seul ce que ce code utilise est simule.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -51,13 +51,10 @@ function page() {
     getEleveId: () => context.accountData?.id || '',
   });
   vm.runInContext(CACHE, context);
-  vm.runInContext([slice('function logout() {', 'function openEdtDialog('), slice('async function forceRefresh(', '// Mode hors-ligne'),
-    slice('function memoBack() {', 'function msgBack()'), slice('let memosCache ', 'function toggleMemosFaits(')].join('\n'), context);
+  vm.runInContext([slice('function logout() {', 'function openEdtDialog('), slice('async function forceRefresh(', '// Mode hors-ligne')].join('\n'), context);
   const run = code => vm.runInContext(code, context);
   return { rows, elements, context, run,
-    login(id) { Object.assign(context, { accountData: { id }, token: `jeton-${id}` }); },
-    async addMemo(id, titre) { await run(`memosCache.unshift(${JSON.stringify({ id, titre, contenu: `contenu ${titre}`, dateCreation: '2026-12-14' })}); saveMemos()`); },
-    titres: () => [...run('memosCache.map(m => m.titre)')] };
+    login(id) { Object.assign(context, { accountData: { id }, token: `jeton-${id}` }); } };
 }
 
 const WAYS = {
@@ -70,63 +67,13 @@ const WAYS = {
 };
 
 for (const [name, leave] of Object.entries(WAYS)) {
-  test(`${name} : memos gardes, reste du cache efface`, async () => {
+  test(`${name} : creneaux gardes, reste du cache efface`, async () => {
     const p = page();
     p.login(12);
-    await p.addMemo('a', 'Piscine');
-    for (const key of ['notes:12', 'messages:12:', 'accueil:12', 'autre-memos:12']) await p.run(`edCache.set(${JSON.stringify(key)}, 'x')`);
+    // « memos:12 » : reste de l'ancienne fonction Memos, efface comme le reste
+    for (const key of ['creneaux:12', 'creneaux-copie:12', 'memos:12', 'notes:12', 'messages:12:', 'accueil:12']) await p.run(`edCache.set(${JSON.stringify(key)}, 'x')`);
     await leave(p);
     await settle();
-    assert.deepEqual([...p.rows.keys()], ['memos:12']);
-
-    p.login(12);
-    await p.run('loadMemos()');
-    assert.deepEqual(p.titres(), ['Piscine'], 'retrouves a la reconnexion');
-    assert.match(p.elements['memos-result'].innerHTML, /Piscine/);
+    assert.deepEqual([...p.rows.keys()], ['creneaux:12']);
   });
 }
-
-test('un autre compte ne voit pas les memos du precedent, et chacun garde les siens', async () => {
-  const p = page();
-  p.login(12);
-  await p.addMemo('a', 'Secret');
-  p.run('renderMemosFromCache(); openMemoDetail("a")');
-  assert.match(p.elements['memos-result'].innerHTML, /Secret/);
-  assert.match(p.elements['memo-detail-panel'].innerHTML, /Secret/);
-
-  p.run('logout()');
-  assert.deepEqual(p.titres(), [], 'plus rien en memoire');
-  assert.equal(p.run('selectedMemoId'), null);
-  for (const id of ['memos-result', 'memo-detail-panel']) assert.doesNotMatch(p.elements[id].innerHTML, /Secret/, id);
-  await settle();
-
-  p.login(123);
-  await p.run('loadMemos()');
-  assert.deepEqual(p.titres(), []);
-  await p.addMemo('b', 'Autre');
-  p.run('logout()');
-  await settle();
-  p.login(12);
-  await p.run('loadMemos()');
-  assert.deepEqual(p.titres(), ['Secret']);
-});
-
-test('compte change pendant la lecture des memos : ceux du precedent ne sont pas repris', async () => {
-  const p = page();
-  p.login(12);
-  await p.addMemo('a', 'Secret');
-  const reading = p.run('loadMemos()');
-  p.run('logout()');
-  p.login(123);
-  await reading;
-  assert.deepEqual(p.titres(), []);
-});
-
-test('deconnexion : les creneaux enregistres dans le navigateur restent, la copie de ceux du serveur part', async () => {
-  const p = page();
-  await p.run(`edCache.set('creneaux:11', [1])`);
-  await p.run(`edCache.set('creneaux-copie:11', [2])`);
-  p.run('logout()');
-  await settle();
-  assert.deepEqual([...p.rows.keys()], ['creneaux:11']);
-});

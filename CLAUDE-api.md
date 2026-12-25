@@ -107,8 +107,7 @@ espaces:{eleveId}
 espace-content:{espaceId}
 manuels:{eleveId}
 contacts:{tab}:{eleveId}      ← tab = teachers | staff | tutors
-memos:{eleveId}               ← mémos locaux (pas d'API EcoleDirecte, stockage pur IndexedDB)
-creneaux:{eleveId}            ← créneaux personnels hors serveur commun (gardés à la déconnexion, comme les mémos)
+creneaux:{eleveId}            ← créneaux personnels hors serveur commun (gardés à la déconnexion)
 creneaux-copie:{eleveId}      ← copie de consultation des créneaux de la VM (effacée à la déconnexion)
 accueil:{eleveId}             ← post-its de l'établissement
 portemonnaie:{eleveId}        ← soldes et écritures porte-monnaie

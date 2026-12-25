@@ -10,7 +10,7 @@
 ## Styles de boutons communs (style.css)
 Réglés pour rester visibles **dans les deux thèmes** — en dark, `--bg3` (#2a2a2a) et `--text4` (#555) se confondent avec le fond : ne pas les utiliser seuls pour un état actif ou un bouton.
 - **Retour** : `.back-pill` (pill blanche, bordure `#d0d0c8`, ombre ; dark `#3a3a3a` / `#555`) + chevron `BACK_CHEVRON_SVG` (app.js, même SVG en dur dans le HTML). Partagée par `.split-back-btn`, `.profile-dlg-back` (profil mobile) et le Retour du menu de navigation mobile. Ne pas revenir au texte « ← Retour ».
-- **Filtres toggle** (`#devoirs-hide-done`, `#devoirs-interro-only`, `#msg-unread-only`, `#memos-hide-*`, `.vsp-cat-filter-btn`) : inactif `--text3`, actif `aria-pressed="true"` en bleu = couleurs de `.pj-badge` (`#eff6ff`/`#1d4ed8`, dark `#1e3a5f`/`#93c5fd`).
+- **Filtres toggle** (`#devoirs-hide-done`, `#devoirs-interro-only`, `#msg-unread-only`, `.vsp-cat-filter-btn`) : inactif `--text3`, actif `aria-pressed="true"` en bleu = couleurs de `.pj-badge` (`#eff6ff`/`#1d4ed8`, dark `#1e3a5f`/`#93c5fd`).
 - **Sous-onglet actif** (`.sub-tab.active`, `.notes-period-btn.active`) : fond `--bg4` + liseré `inset 0 0 0 1px` aux couleurs de bordure de `.back-pill` (dark `#3a3a3a` / `#555`).
 - **Icônes rondes** : `.refresh-btn` (32px) et `.header-icon-btn` (30px : mode sombre, paramètres, déconnexion, fermer, et 🌙 de l'écran de connexion) — survol fond `--bg4`. Bouton hamburger : survol sous `@media (hover: hover)` seulement (sinon l'effet reste collé après un toucher).
 - **Fond des dialogs** : tous les overlays d'app.js utilisent `background:var(--overlay-bg)` (0.55 en clair, 0.75 en dark) — ne pas remettre de `rgba(0,0,0,…)` en dur dans un nouveau dialog.
@@ -129,7 +129,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 ## Composition message — dialog
 - `openNewMessageDialog({initialRecipient, recipients, mode, subject, quotedHtml, bodyHtml, forwardId, forwardFiles, draft})`
 - Modes : `null` (nouveau) | `'reply'` (répondre) | `'forward'` (transférer) | `'draft'` (modifier un brouillon, ouvert par `editDraft()`)
-- Détail d'un brouillon : boutons « Modifier » et « Supprimer » (`deleteDraft()`, confirmation `window.confirm()` comme pour un mémo) à la place de Répondre / Transférer
+- Détail d'un brouillon : boutons « Modifier » et « Supprimer » (`deleteDraft()`, confirmation `window.confirm()`) à la place de Répondre / Transférer
 - `forwardFiles` (message transféré ou brouillon) : affichés avec les fichiers ajoutés, chacun avec sa croix pour le retirer
 - `submitNewMessage()` (envoi et brouillon) : téléverse les pièces jointes, puis poste `getMsgPayload(isDraft, uploadedFiles)`, même format pour les comptes élève et parent (cf. CLAUDE-api.md)
 - Pendant l'envoi, `setMsgFormLocked()` fige tout sauf le premier enfant du dialog (en-tête, bouton ×) et le dernier (`#new-msg-status`) : garder cet ordre
@@ -165,10 +165,10 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Sur mobile : les deux colonnes passent en `min-width:100%;width:100%` et se décalent via `translateX` (CSS transition 0.28s)
 - `.split-pane.show-detail` → panneau gauche sort à gauche, panneau droit glisse en vue (+ `padding-bottom:72px` pour éviter que le bouton retour couvre le contenu)
 - Bouton `.split-back-btn` placé **immédiatement après** le `.split-pane` dans le HTML — pill `position:absolute;top:30px;right:0`, visible uniquement via `adjacent sibling` CSS (`.split-pane.show-detail + .split-back-btn`) ; son apparence est celle de `.back-pill` (cf. « Styles de boutons communs »)
-- Toolbars (`.msg-toolbar`, `.devoirs-toolbar`, `.memos-toolbar`, `#vsp-doc-toolbar`) masquées via `:has(.show-detail)` quand le détail est affiché
+- Toolbars (`.msg-toolbar`, `.devoirs-toolbar`, `#vsp-doc-toolbar`) masquées via `:has(.show-detail)` quand le détail est affiché
 - `_initSplitSwipe(el, backFn)` — attache un swipe droit → retour (seuil 60 px, annulé si vertical) ; idempotent via `el._swipeInit`
-- Panneaux concernés : `.devoirs-split`, `.msg-split`, `.memos-split`, `#cours-panel-espaces`, `.docs-split`
-- Fonctions retour : `devoirBack()`, `msgBack()`, `memoBack()`, `espaceBack()`, `vspDocBack()`
+- Panneaux concernés : `.devoirs-split`, `.msg-split`, `#cours-panel-espaces`, `.docs-split`
+- Fonctions retour : `devoirBack()`, `msgBack()`, `espaceBack()`, `vspDocBack()`
 - `msgBack()` remet aussi `selectedMessageId = null`
 - `switchMsgTab()` retire `.show-detail` pour éviter de rester en vue détail au changement d'onglet messages
 - `openVspDocDetail()` ajoute `.show-detail` sur `.docs-split` ; `selectCorrespondance()` l'ajoute sur `.msg-split`

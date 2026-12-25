@@ -87,7 +87,7 @@ Installée comme PWA, l'application s'ouvre dans sa propre fenêtre, réutilisé
 - **Bouton « Installer l'application PWA et ajouter un raccourci »** (affiché quand Chrome le permet) : confirmez dans la fenêtre de Chrome, où vous pouvez aussi modifier le nom du raccourci
 - **Sinon**, menu **⋮** → **Installer et créer un raccourci** → choisissez la **première option** (« Installer »)
 - N'utilisez **pas** l'option **« Créer un raccourci »** : ce raccourci s'ouvre dans un onglet de Chrome, pas dans la fenêtre de l'application
-- Si Chrome indique **« Cette appli est déjà installée »** alors que l'icône a disparu de l'écran d'accueil (supprimer l'icône ne désinstalle pas toujours l'application) : Paramètres Android → **Applis** → **Mon EcoleDirecte** → **Désinstaller**, puis recommencez. Les données (mémos, session) sont conservées par Chrome
+- Si Chrome indique **« Cette appli est déjà installée »** alors que l'icône a disparu de l'écran d'accueil (supprimer l'icône ne désinstalle pas toujours l'application) : Paramètres Android → **Applis** → **Mon EcoleDirecte** → **Désinstaller**, puis recommencez. Les données (session, réglages) sont conservées par Chrome
 
 ---
 

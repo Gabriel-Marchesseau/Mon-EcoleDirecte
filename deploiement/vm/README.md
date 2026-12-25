@@ -4,7 +4,7 @@ Un seul serveur pour toute la famille, en PWA sur `https://ecole.<nom>.duckdns.o
 que **Mon MELCloud**. Aucun port n'est ouvert vers Internet : l'adresse ne marche que sur le Wi-Fi de la
 maison ou par le VPN WireGuard de la Freebox. Les installations des téléphones et des PC ne changent pas.
 
-Chacun se connecte à son compte depuis son navigateur, qui garde sa session et ses mémos. **Aucun identifiant
+Chacun se connecte à son compte depuis son navigateur, qui garde sa session. **Aucun identifiant
 n'est enregistré sur la VM** ; ils ne font qu'y passer, d'où l'absence de version `http://`. La seule donnée qu'elle
 garde : les **créneaux personnels** que les élèves ajoutent à leur emploi du temps, dans
 `/var/lib/mon-ecoledirecte/creneaux-<élève>.json`. Ils survivent aux mises à jour ; aucune sauvegarde n'en est faite.
@@ -55,8 +55,7 @@ ssh -t -i "$HOME\.ssh\id_ed25519_appareils" martial@192.168.1.38 sudo bash /opt/
 Puis, sur chaque téléphone, dans Chrome : `https://ecole.<nom>.duckdns.org:3131/installation`. Ne pas oublier
 `:3131` : sans lui, c'est Mon MELCloud qui répond, avec une erreur de certificat.
 
-C'est une nouvelle adresse pour le navigateur : se reconnecter, refaire ses réglages, et récupérer ses mémos
-par « Exporter » dans l'ancienne appli puis « Importer » dans celle-ci.
+C'est une nouvelle adresse pour le navigateur : se reconnecter et refaire ses réglages.
 
 ## 4. Suivre
 
