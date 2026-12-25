@@ -618,6 +618,19 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
 /* ── Profile dialog — page pleine sur mobile ≤ 667px ──────────── */
 .profile-dlg-back { display: none; }
 
+/* Onglets superposés : la fenêtre garde la hauteur du plus grand, sans défilement interne */
+#pf-sections-wrapper { display: grid; grid-template-columns: minmax(0, 1fr); }
+.pf-section { grid-area: 1 / 1; display: grid; gap: 14px; align-content: start; visibility: hidden; }
+.pf-section.active { visibility: visible; }
+/* Enfants sous le responsable tant qu'il n'y a qu'une colonne */
+.pf-enfants { padding-top: 14px; border-top: 1px solid var(--border); }
+
+@media (min-width: 668px) {
+  #pf-section-securite, #pf-section-infos { grid-template-columns: 1fr 1fr; column-gap: 20px; }
+  #pf-question-custom-wrap { grid-column: 1 / -1; }
+  .pf-enfants { padding: 0 0 0 20px; border-top: 0; border-left: 1px solid var(--border); }
+}
+
 @media (max-width: 667px) {
   .profile-dlg-overlay {
     background: transparent !important;
@@ -633,7 +646,9 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
     padding: 1rem 1.5rem !important;
   }
   .profile-dlg-close { display: none !important; }
-  #pf-section-infos { overflow-y: visible !important; max-height: none !important; }
+  /* Page pleine : chaque onglet garde sa propre hauteur */
+  .pf-section { display: none; }
+  .pf-section.active { display: grid; visibility: visible; }
   .profile-dlg-back { display: inline-flex; flex-shrink: 0; }
 }
 

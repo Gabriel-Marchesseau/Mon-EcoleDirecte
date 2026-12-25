@@ -853,7 +853,7 @@ async function openProfile() {
 
   const dialog = document.createElement('div');
   dialog.classList.add('profile-dlg');
-  dialog.style.cssText = `background:var(--bg);color:var(--text);border-radius:12px;padding:1.5rem;max-width:480px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.35);position:relative;margin:auto`;
+  dialog.style.cssText = `background:var(--bg);color:var(--text);border-radius:12px;padding:1.5rem;max-width:680px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,0.35);position:relative;margin:auto`;
   dialog.innerHTML = `
     <button class="profile-dlg-close" onclick="this.closest('.profile-dlg-overlay').remove()" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:var(--text3)">×</button>
     <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
@@ -924,7 +924,7 @@ async function openProfile() {
 
     <!-- Section Compte -->
     <div id="pf-sections-wrapper">
-    <div id="pf-section-compte" style="display:grid;gap:14px">
+    <div id="pf-section-compte" class="pf-section active">
       <div>
         <label style="${ls}">Nom d'utilisateur</label>
         <input id="pf-login" type="text" value="${(profileData.identifiant||'').replace(/"/g,'&quot;')}" style="${fs}" autocomplete="username">
@@ -944,7 +944,7 @@ async function openProfile() {
     </div>
 
     <!-- Section Sécurité -->
-    <div id="pf-section-securite" style="display:none;gap:14px">
+    <div id="pf-section-securite" class="pf-section">
       <div>
         <label style="${ls}">Mot de passe</label>
         ${pwField('pf-mdp')}
@@ -957,20 +957,20 @@ async function openProfile() {
       </div>
       <div>
         <label style="${ls}">Question secrète</label>
-        <select id="pf-question" style="${fs}" onchange="const c=document.getElementById('pf-question-custom-wrap');c.style.display=this.value==='Autre'?'block':'none'">${qOptions}</select>
-      </div>
-      <div id="pf-question-custom-wrap" style="display:${profileData.questionSecrete==='Autre'?'block':'none'}">
-        <label style="${ls}">Question personnalisée</label>
-        <input id="pf-question-custom" type="text" value="${(profileData.questionSecretePerso||'').replace(/"/g,'&quot;')}" style="${fs}" placeholder="Votre question…">
-        <div id="pf-err-pf-question-custom" style="font-size:12px;color:#dc2626;margin-top:3px;display:none"></div>
+        <select id="pf-question" style="${fs}" onchange="document.getElementById('pf-question-custom-wrap').style.visibility=this.value==='Autre'?'':'hidden'">${qOptions}</select>
       </div>
       <div>
         <label style="${ls}">Réponse</label>
         <input id="pf-reponse" type="text" value="${(profileData.reponse||'').replace(/"/g,'&quot;')}" style="${fs}">
         <div id="pf-err-pf-reponse" style="font-size:12px;color:#dc2626;margin-top:3px;display:none"></div>
       </div>
+      <div id="pf-question-custom-wrap" style="visibility:${profileData.questionSecrete==='Autre'?'':'hidden'}">
+        <label style="${ls}">Question personnalisée</label>
+        <input id="pf-question-custom" type="text" value="${(profileData.questionSecretePerso||'').replace(/"/g,'&quot;')}" style="${fs}" placeholder="Votre question…">
+        <div id="pf-err-pf-question-custom" style="font-size:12px;color:#dc2626;margin-top:3px;display:none"></div>
+      </div>
     </div>
-    ${isParent ? '<div id="pf-section-infos" style="display:none;overflow-y:auto;max-height:420px"></div>' : ''}
+    ${isParent ? '<div id="pf-section-infos" class="pf-section"></div>' : ''}
     </div>
 
     <!-- Statut + boutons communs, toujours en bas -->
@@ -981,20 +981,6 @@ async function openProfile() {
       <button id="pf-cancel-btn" onclick="this.closest('[style*=fixed]').remove()" style="padding:8px 22px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-size:14px;cursor:pointer;font-weight:500">Annuler</button>
       <button id="pf-save-btn" onclick="const _t=document.getElementById('pf-tab-compte')?.classList.contains('active')?'compte':document.getElementById('pf-tab-securite')?.classList.contains('active')?'securite':null;if(_t)saveProfile(${loginId},_t)" style="padding:8px 22px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:14px;cursor:pointer;font-weight:600">Valider</button>
     </div>`;
-
-  // Fixer la hauteur du wrapper à la plus grande section pour éviter le saut
-  const _sec = document.getElementById('pf-section-securite');
-  _sec.style.display = 'grid';
-  const _customWrap = document.getElementById('pf-question-custom-wrap');
-  const _customWasHidden = _customWrap.style.display === 'none';
-  _customWrap.style.display = 'block'; // mesure avec le champ perso visible (cas max)
-  const _maxH = Math.max(
-    document.getElementById('pf-section-compte').offsetHeight,
-    _sec.offsetHeight
-  );
-  if (_customWasHidden) _customWrap.style.display = 'none';
-  _sec.style.display = 'none';
-  document.getElementById('pf-sections-wrapper').style.minHeight = _maxH + 'px';
 
   // ── Scroll horizontal sub-tabs profil — gradient overflow ───────────
   const _pfSubTabs = profileFormArea.querySelector('.sub-tabs');
@@ -1020,15 +1006,15 @@ async function openProfile() {
           if (!value) return '';
           // Pas de séparateur entre les lignes : les titres de section suffisent à structurer (jugé chargé)
           return `<div style="display:flex;gap:8px;padding:4px 0">
-            <span style="font-size:12px;color:var(--text3);min-width:150px;flex-shrink:0">${label}</span>
-            <span style="font-size:13px;color:var(--text)">${value}</span>
+            <span style="font-size:12px;color:var(--text3);min-width:120px;flex-shrink:0">${label}</span>
+            <span style="font-size:13px;color:var(--text);min-width:0;overflow-wrap:anywhere">${value}</span>
           </div>`;
         }
 
         const addr = [coordsData.adresseLigne1, coordsData.adresseLigne2, coordsData.adresseLigne3].filter(Boolean).join(', ');
         const ville = [coordsData.codePostal, coordsData.ville].filter(Boolean).join(' ');
 
-        let ih = `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px">Responsable</div>`;
+        let ih = `<div><div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px">Responsable</div>`;
         ih += _pfInfoRow('Nom',                  r.nom || '');
         ih += _pfInfoRow('Email',                r.mailPerso || '');
         ih += _pfInfoRow('Email professionnel',  r.mailTravail || '');
@@ -1045,9 +1031,9 @@ async function openProfile() {
           ih += _pfInfoRow('Ville',   ville);
         }
 
+        ih += `</div>`; // colonne du responsable
         if (eleves.length) {
-          // Séparateur entre le bloc du responsable (Responsable + Adresse) et celui des enfants
-          ih += `<div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin:16px 0 6px;padding-top:14px;border-top:1px solid var(--border)">Enfants</div>`;
+          ih += `<div class="pf-enfants"><div style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px">Enfants</div>`;
           eleves.forEach(elv => {
             const regime = regimes.find(rg => rg.id === elv.idRegime);
             ih += `<div style="padding:6px 0 8px">
@@ -1057,6 +1043,7 @@ async function openProfile() {
               ${_pfInfoRow('Régime scolaire', regime?.libelle || '')}
             </div>`;
           });
+          ih += `</div>`;
         }
 
         infosEl.innerHTML = ih;
@@ -1150,7 +1137,7 @@ async function openProfile() {
       }
       case 'pf-question-custom': {
         const wrap = document.getElementById('pf-question-custom-wrap');
-        if (wrap?.style.display !== 'none' && !val)
+        if (wrap?.style.visibility !== 'hidden' && !val)
           error = "La question personnalisée ne doit pas être vide.";
         break;
       }
@@ -1219,10 +1206,7 @@ async function openProfile() {
 }
 
 function switchProfileTab(section) {
-  document.getElementById('pf-section-compte').style.display    = section === 'compte'   ? 'grid' : 'none';
-  document.getElementById('pf-section-securite').style.display  = section === 'securite' ? 'grid' : 'none';
-  const infosEl = document.getElementById('pf-section-infos');
-  if (infosEl) infosEl.style.display = section === 'infos' ? '' : 'none';
+  document.querySelectorAll('.pf-section').forEach(el => el.classList.toggle('active', el.id === `pf-section-${section}`));
   document.getElementById('pf-status-compte').style.display     = section === 'compte'   ? ''     : 'none';
   document.getElementById('pf-status-securite').style.display   = section === 'securite' ? ''     : 'none';
   const infosStatus = document.getElementById('pf-status-infos');
@@ -1232,7 +1216,7 @@ function switchProfileTab(section) {
   document.getElementById('pf-tab-infos')?.classList.toggle('active', section === 'infos');
   // Onglet en lecture seule : pas de boutons Annuler/Valider (le « Retour » mobile ou le × suffisent pour fermer)
   const pfButtons = document.getElementById('pf-buttons');
-  if (pfButtons) pfButtons.style.display = section === 'infos' ? 'none' : 'flex';
+  if (pfButtons) pfButtons.style.visibility = section === 'infos' ? 'hidden' : ''; // la place reste
   window._pfCheckDirty?.();
 }
 

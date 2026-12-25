@@ -62,7 +62,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - MDP : placeholder `••••••••` géré par `data-pfPlaceholder` → ignoré à la sauvegarde si non modifié
 - Validation inline : `pfValidateField(id)` / `pfShowError(id, msg)` / `pfCheckDirty()` — bouton Valider activé uniquement si champs modifiés et sans erreur
 - Question secrète "Autre" : affiche le champ `#pf-question-custom-wrap` dynamiquement via `onchange`
-- Layout stable : hauteur du wrapper fixée au maximum des deux sections pour éviter le saut au changement d'onglet
+- Hauteur stable sans défilement : les `.pf-section` sont superposées dans une grille (`visibility`, pas `display`), comme les Paramètres ; fenêtre de 680px, Sécurité et Informations personnelles sur deux colonnes. ≤ 667px (page pleine) : une colonne, chaque onglet à sa hauteur
 - Boutons Annuler/Valider communs en bas (hors des sections), `#pf-save-btn` détecte l'onglet actif
 
 ## Arrêt de l'application — `shutdownApp()`
