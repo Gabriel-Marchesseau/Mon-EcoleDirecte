@@ -71,7 +71,7 @@ Rien à voir avec l'API EcoleDirecte : ce sont des routes du proxy, actives avec
 
 - `GET /creneaux/{eleveId}` (liste), `POST /creneaux/{eleveId}` (ajoute, ou remplace si même `id`), `DELETE /creneaux/{eleveId}/{id}`. Réponse `{ code, data: [liste à jour] }` ou `{ code, message }`, le code étant aussi le statut HTTP
 - Créneau : `{ id, titre (≤ 100), date 'AAAA-MM-JJ', debut 'HH:MM', fin 'HH:MM' (08:00–22:00), note (≤ 1000), fait }` ; 500 au plus par élève ; les champs inconnus sont ignorés
-- **Accès** : en-têtes `X-Token` (et `2fa-token`). Le serveur demande l'emploi du temps de cet élève à EcoleDirecte avec ce jeton ; seul un `code` 200 ouvre l'accès (mémorisé 5 min). 520/525 sont rendus tels quels (l'interface se reconnecte et rejoue), tout autre code donne 403. **Suppose qu'EcoleDirecte refuse l'emploi du temps d'un élève étranger au compte : pas encore vérifié sur le vrai serveur**
+- **Accès** : en-têtes `X-Token` (et `2fa-token`). Le serveur demande l'emploi du temps de cet élève à EcoleDirecte avec ce jeton ; seul un `code` 200 ouvre l'accès (mémorisé 5 min). 520/525 sont rendus tels quels (l'interface se reconnecte et rejoue), tout autre code donne 403. Repose sur le refus par EcoleDirecte de l'emploi du temps d'un élève étranger au compte : vérifié par Martial sur le vrai serveur le 2026-12-25 (compte élève, `/creneaux/` d'un autre élève → 403). À revérifier si EcoleDirecte change de version
 - Dossier : `MED_DATA_DIR`, sinon `STATE_DIRECTORY` (posé par `StateDirectory=` du service). Fichier abîmé : erreur 500, jamais écrasé. Le journal ne reçoit aucun contenu de créneau
 
 ---
