@@ -103,6 +103,12 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Boutons de sélection avec état actif (fond `#1d4ed8`, texte blanc)
 - `_settingsOverlayEl` — référence globale vers l'overlay (pour fermeture depuis inline onclick)
 
+## Paramètres — fenêtre à onglets
+- `.settings-dlg` (520px au plus) : onglets `.sub-tabs` **Affichage** (page par défaut, sur deux colonnes, une sous 420px), **Notifications** (serveur commun seulement), **Diagnostic** ; `switchSettingsTab(id)`
+- Panneaux superposés dans une grille (`visibility`, pas `display`) : la fenêtre garde la hauteur du plus grand
+- « Annuler / Valider » ne concernent que la page par défaut, donc visibles sur Affichage seulement ; les autres réglages s'appliquent aussitôt
+- Un nouveau réglage : dans l'onglet qui convient, ou un nouvel onglet dans `openSettingsDialog()`
+
 ## Paramètres — Notifications (serveur commun)
 - Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun. Compte élève seulement pour l'instant ; les autres lisent une phrase d'explication
 - Case « sur cet appareil », délai (du compte), essai. Appliqués aussitôt, sans « Valider »

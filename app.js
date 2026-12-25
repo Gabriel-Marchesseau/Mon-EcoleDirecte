@@ -3747,7 +3747,7 @@ function renderPostit(p) {
   </div>`;
 }
 
-// ── Paramètres — page par défaut ─────────────────────────────────────────
+// ── Paramètres ─────────────────────────────────────────
 
 function openSettingsDialog() {
   const dark   = document.body.classList.contains('dark');
@@ -3767,19 +3767,33 @@ function openSettingsDialog() {
     return `<button data-tabid="${t.id}" onclick="settingsSelectTab('${t.id}')" style="text-align:left;padding:10px 14px;border-radius:8px;cursor:pointer;font-size:14px;width:100%;background:${isSel ? '#1d4ed8' : (dark ? 'var(--bg3)' : 'var(--bg2)')};color:${isSel ? '#fff' : 'var(--text)'};border:${isSel ? '2px solid #1d4ed8' : '1.5px solid var(--border)'};font-weight:${isSel ? '500' : 'normal'}">${t.label}</button>`;
   }).join('');
 
+  // Onglets : les panneaux sont superposés (style.css), la fenêtre garde la taille du plus grand
+  const onglets = [['affichage', 'Affichage'], ['notifications', 'Notifications'], ['diagnostic', 'Diagnostic']]
+    .filter(([id]) => id !== 'notifications' || document.body.dataset.shared === '1'); // serveur commun seulement
+  const ongletBtns = onglets.map(([id, label], i) =>
+    `<button class="sub-tab${i ? '' : ' active'}" data-settings="${id}" onclick="switchSettingsTab('${id}')">${label}</button>`).join('');
+
   const dialog = document.createElement('div');
-  dialog.style.cssText = `background:${dlgBg};color:${dlgText};border-radius:12px;padding:1.5rem;max-width:360px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 8px 32px rgba(0,0,0,.35);position:relative`;
+  dialog.className = 'settings-dlg';
+  dialog.style.cssText = `background:${dlgBg};color:${dlgText}`;
   dialog.innerHTML = `
-    <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:${dark?'#666':'#aaa'}">×</button>
-    <div style="font-size:16px;font-weight:600;margin-bottom:4px">Paramètres</div>
-    <div style="font-size:13px;color:var(--text3);margin-bottom:14px">Page affichée par défaut à l'ouverture</div>
-    <div id="settings-tab-btns" style="display:flex;flex-direction:column;gap:6px;margin-bottom:20px">${tabBtns}</div>
-    <div id="settings-notifs" class="settings-notifs" hidden></div>
-    <div style="border-top:1px solid var(--border);padding-top:14px;margin-bottom:20px">
-      <div style="font-size:13px;color:var(--text3);margin-bottom:8px">Diagnostic : interroge EcoleDirecte pour chaque onglet et affiche sa réponse</div>
-      <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
+    <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" aria-label="Fermer" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:${dark?'#666':'#aaa'}">×</button>
+    <div style="font-size:16px;font-weight:600;margin-bottom:12px">Paramètres</div>
+    <div class="sub-tabs settings-tabs">${ongletBtns}</div>
+    <div class="settings-panels">
+      <div class="settings-panel active" data-settings="affichage">
+        <div style="font-size:13px;color:var(--text3);margin-bottom:10px">Page affichée par défaut à l'ouverture</div>
+        <div id="settings-tab-btns">${tabBtns}</div>
+      </div>
+      <div class="settings-panel" data-settings="notifications">
+        <div id="settings-notifs" class="settings-notifs" hidden></div>
+      </div>
+      <div class="settings-panel" data-settings="diagnostic">
+        <div style="font-size:13px;color:var(--text3);margin-bottom:10px">Interroge EcoleDirecte pour chaque onglet et affiche sa réponse</div>
+        <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
+      </div>
     </div>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
+    <div id="settings-actions">
       <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" class="btn" style="height:34px;font-size:13px;padding:0 14px">Annuler</button>
       <button onclick="saveSettingsDefault()" class="btn btn-primary" style="height:34px;font-size:13px;padding:0 14px">Valider</button>
     </div>`;
@@ -3787,6 +3801,12 @@ function openSettingsDialog() {
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
   renderNotifSettings();
+}
+
+// Annuler / Valider ne concernent que la page par défaut : les autres réglages s'appliquent aussitôt
+function switchSettingsTab(id) {
+  document.querySelectorAll('.settings-dlg [data-settings]').forEach(el => el.classList.toggle('active', el.dataset.settings === id));
+  document.getElementById('settings-actions').style.visibility = id === 'affichage' ? '' : 'hidden';
 }
 
 function settingsSelectTab(tabId) {

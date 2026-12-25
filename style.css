@@ -292,9 +292,18 @@
   .creneau-coche { color: #15803d; font-weight: 800; font-size: 1.25em; line-height: 1; }
   body.dark .creneau-coche, body.dark .edt-day-col.past .edt-perso .creneau-coche { color: #4ade80 !important; }
   .edt-day-col.past .edt-perso .creneau-coche { color: #15803d !important; }
-  .settings-notifs { border-top: 1px solid var(--border); padding-top: 14px; margin-bottom: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+  .settings-dlg { position: relative; border-radius: 12px; padding: 1.5rem; max-width: 520px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+  .settings-tabs { margin-bottom: 16px; }
+  .settings-tabs .sub-tab { flex: 1; }
+  .settings-panels { display: grid; grid-template-columns: minmax(0, 1fr); margin-bottom: 20px; }
+  .settings-panel { grid-area: 1 / 1; visibility: hidden; }
+  .settings-panel.active { visibility: visible; }
+  #settings-tab-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #settings-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  @media (max-width: 420px) { .settings-dlg { padding: 1.25rem 1rem; } #settings-tab-btns { grid-template-columns: 1fr; } }
+  .settings-notifs { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
   .settings-notifs[hidden] { display: none; }
-  .settings-notifs .titre, .settings-notifs .info { font-size: 13px; color: var(--text3); }
+  .settings-notifs .info { font-size: 13px; color: var(--text3); }
   .settings-notifs label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .settings-notifs select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; }
   .settings-notifs .btn { height: 34px; font-size: 13px; padding: 0 14px; width: 100%; color: var(--text); }

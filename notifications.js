@@ -61,8 +61,7 @@ async function renderNotifSettings() {
   const bloc = document.getElementById('settings-notifs');
   if (!bloc || document.body.dataset.shared !== '1') return;
   bloc.hidden = false;
-  const titre = '<div class="titre">Notifications</div>';
-  const info = texte => { bloc.innerHTML = `${titre}<div class="info">${texte}</div>`; };
+  const info = texte => { bloc.innerHTML = `<div class="info">${texte}</div>`; };
   if (!_creneauxActifs()) return info('Pour l\'instant, seuls les comptes élèves reçoivent des notifications (rappels de créneaux).');
   if (!_notifsDisponibles()) return info('Ce navigateur ne gère pas les notifications.');
   if (Notification.permission === 'denied') return info('Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur.');
@@ -80,7 +79,7 @@ async function renderNotifSettings() {
   const actif = etat.abonne && creneaux && Notification.permission === 'granted';
   const options = [[0, 'à l\'heure'], [5, '5 min avant'], [15, '15 min avant'], [30, '30 min avant'], [60, '1 h avant']]
     .map(([v, t]) => `<option value="${v}"${v === delai ? ' selected' : ''}>${t}</option>`).join('');
-  bloc.innerHTML = `${titre}
+  bloc.innerHTML = `
     <label><input type="checkbox" id="notif-actif"${actif ? ' checked' : ''}> Rappels de créneaux sur cet appareil</label>
     <label>Me prévenir <select id="notif-delai">${options}</select></label>
     <button id="notif-essai" class="btn"${actif ? '' : ' disabled'}>Envoyer une notification d'essai</button>
