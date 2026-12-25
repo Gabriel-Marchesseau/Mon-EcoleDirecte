@@ -561,34 +561,45 @@ function _initAllSubTabs() {
   });
 }
 
+// Menu sandwich : onglets, puis actions de l'application (sur PC, elles sont dans #profile-bar-actions).
+// Couleurs en variables CSS : le menu reste ouvert quand on change de thème.
 function openMobileNav() {
   const dark = document.body.classList.contains('dark');
-  const dlgBg  = dark ? '#242424' : '#fff';
-  const dlgText = getComputedStyle(document.body).getPropertyValue('--text').trim() || (dark ? '#e2e8f0' : '#1e293b');
-  const dlgText3 = getComputedStyle(document.body).getPropertyValue('--text3').trim() || (dark ? '#94a3b8' : '#64748b');
-  const activeBg = getComputedStyle(document.body).getPropertyValue('--bg4').trim() || (dark ? '#2d3348' : '#f1f5f9');
   const activeTab = document.querySelector('.tab.active')?.dataset.tab || '';
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = `position:fixed;inset:0;z-index:1000;overflow-y:auto;background:${dlgBg};color:${dlgText};padding:1rem 1.5rem`;
   overlay.classList.add('dlg-overlay', 'mobile-nav-overlay');
 
   const items = _currentTabs.map(t => {
-    const isActive = t.id === activeTab;
     const badge = tabBadges[t.id] || 0;
-    return `<button onclick="switchTab('${t.id}');this.closest('.mobile-nav-overlay').remove()"
-      style="display:flex;align-items:center;justify-content:space-between;width:100%;padding:14px 12px;border:none;border-radius:10px;cursor:pointer;font-size:15px;font-weight:${isActive?'500':'400'};font-family:inherit;background:${isActive?activeBg:'transparent'};color:${isActive?dlgText:dlgText3};margin-bottom:4px;text-align:left;appearance:none;-webkit-appearance:none">
+    return `<button class="mobile-nav-item${t.id === activeTab ? ' active' : ''}" onclick="switchTab('${t.id}');this.closest('.mobile-nav-overlay').remove()">
       <span>${t.label}</span>
-      ${badge > 0 ? `<span style="background:#ef4444;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:600;flex-shrink:0">${badge}</span>` : ''}
+      ${badge > 0 ? `<span class="mobile-nav-item-badge">${badge}</span>` : ''}
     </button>`;
   }).join('');
 
+  const version = getProjectVersion();
   overlay.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;padding:4px 0">
-      <span style="font-size:16px;font-weight:700;color:${dlgText}">Navigation</span>
+    <div class="mobile-nav-head">
+      <span>Menu</span>
       <button class="back-pill" onclick="this.closest('.mobile-nav-overlay').remove()">${BACK_CHEVRON_SVG}Retour</button>
     </div>
-    ${items}`;
+    ${items}
+    <div class="mobile-nav-actions">
+      <button id="mobile-nav-dark-btn" onclick="toggleDark()">
+        <span class="mobile-nav-action-icon">${dark ? '☀️' : '🌙'}</span>${dark ? 'Mode clair' : 'Mode sombre'}
+      </button>
+      <button onclick="this.closest('.mobile-nav-overlay').remove();openSettingsDialog()">
+        <span class="mobile-nav-action-icon">⚙️</span>Paramètres
+      </button>
+      <button class="shutdown-btn" onclick="shutdownApp()">
+        <span class="mobile-nav-action-icon">${powerIcon(18)}</span>Fermer l'application
+      </button>
+      <button class="mobile-nav-logout" onclick="this.closest('.mobile-nav-overlay').remove();logout()">
+        <span class="mobile-nav-action-icon">⏏</span>Déconnexion
+      </button>
+      ${version ? `<div class="mobile-nav-version">Mon EcoleDirecte — version ${version}</div>` : ''}
+    </div>`;
 
   document.body.appendChild(overlay);
 }
@@ -831,7 +842,6 @@ async function openProfile() {
   if (!acc) return;
   const isParent = acc.typeCompte !== 'E';
   const loginId = acc.idLogin || acc.id || '';
-  const dark = document.body.classList.contains('dark');
 
   const nom = acc.prenom ? `${acc.prenom} ${acc.nom || ''}` : (acc.login || 'Utilisateur');
   const initials = nom.split(' ').map(s => s[0] || '').join('').substring(0, 2).toUpperCase();
@@ -854,21 +864,6 @@ async function openProfile() {
       </div>
       <button class="back-pill profile-dlg-back" onclick="this.closest('.profile-dlg-overlay').remove()" style="margin-left:auto">${BACK_CHEVRON_SVG}Retour</button>
     </div>
-    <div class="profile-mobile-actions">
-      <button id="pma-dark-btn" onclick="toggleDark()" title="${dark ? 'Mode clair' : 'Mode sombre'}">
-        <span class="pma-icon">${dark ? '☀️' : '🌙'}</span>${dark ? 'Mode clair' : 'Mode sombre'}
-      </button>
-      <button onclick="this.closest('.dlg-overlay').remove();openSettingsDialog()" title="Paramètres">
-        <span class="pma-icon">⚙️</span>Paramètres
-      </button>
-      <button onclick="this.closest('.dlg-overlay').remove();logout()" title="Se déconnecter">
-        <span class="pma-icon">⏏</span>Déconnexion
-      </button>
-      <button class="shutdown-btn" onclick="shutdownApp()" title="Fermer l'application">
-        <span class="pma-icon">${powerIcon(20)}</span>Fermer
-      </button>
-    </div>
-    ${getProjectVersion() ? `<div class="profile-version">Mon EcoleDirecte — version ${getProjectVersion()}</div>` : ''}
     <div id="profile-form-area" style="font-size:14px;text-align:center;padding:16px 0"><span class="spinner"></span> Chargement…</div>`;
 
   overlay.appendChild(dialog);

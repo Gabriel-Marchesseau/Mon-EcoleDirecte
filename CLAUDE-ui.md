@@ -66,8 +66,8 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - Boutons Annuler/Valider communs en bas (hors des sections), `#pf-save-btn` détecte l'onglet actif
 
 ## Arrêt de l'application — `shutdownApp()`
-- Bouton "Fermer" présent en deux endroits (dialog profil mobile, barre d'actions desktop `#profile-bar-actions`) — les deux appellent `shutdownApp()`
-- Icône : SVG « power » (Feather, même famille que l'engrenage du header), via `powerIcon(size)` en JS et le même SVG en dur dans `ecoledirecte.html`. **Ne pas revenir au glyphe ⏻ (U+23FB)** : absent des polices Android, il s'affichait en tofu ▯ sur téléphone. `.pma-icon svg { display:block }` évite l'espace de baseline qui décalerait le libellé par rapport aux boutons voisins (emoji)
+- Bouton « Fermer » présent en deux endroits (menu sandwich sur mobile, barre d'actions desktop `#profile-bar-actions`) — les deux appellent `shutdownApp()`
+- Icône : SVG « power » (Feather, même famille que l'engrenage du header), via `powerIcon(size)` en JS et le même SVG en dur dans `ecoledirecte.html`. **Ne pas revenir au glyphe ⏻ (U+23FB)** : absent des polices Android, il s'affichait en tofu ▯ sur téléphone.
 - Confirmation via un dialog `.dlg-overlay` in-app (pas de `window.confirm()` natif — visible dans la barre du navigateur/OS, pas dans le style de l'appli) : boutons `#shutdown-cancel-btn` (Annuler, style neutre habituel) / `#shutdown-confirm-btn` (Fermer, rouge `#dc2626`, seul bouton destructif de l'appli). Backdrop cliquable pour annuler, comme les autres dialogs.
 - À la confirmation : `POST /shutdown` vers le proxy, puis un second overlay plein écran bloquant (`z-index:3000`, au-dessus de tous les autres dialogs), sans bouton de fermeture ni backdrop cliquable cette fois (la confirmation est déjà faite) : message "Mon EcoleDirecte est arrêté" + invitation à fermer l'onglet manuellement
 - `window.close()` n'est plus utilisé : il échoue silencieusement sur un onglet non ouvert via `window.open()` depuis du script (cas normal ici, onglet ouvert par l'OS/le navigateur)
@@ -82,7 +82,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 - `#version-tag` — `<span class="version-tag" data-version="__APP_VERSION__">` dans `#profile-bar-actions` (header), juste après le libellé « Mon EcoleDirecte ». Le proxy substitue le placeholder ; `getProjectVersion()` (app.js) ne retourne la valeur que si elle commence par un chiffre — sinon (fichier ouvert hors proxy) le badge reste vide et `.version-tag:empty { display:none }` l'escamote
 - Texte discret (`11px`, `var(--text3)`) et non un badge coloré : un numéro de version est une information calme, pas une alerte — même choix que dans Mon MELCloud
 - Le texte (`vAAAA.MM.JJ`) est écrit par un listener `DOMContentLoaded` dans app.js, pas en dur dans le HTML : évite d'afficher le placeholder brut avant substitution
-- `#profile-bar-actions` étant masqué ≤667px, le dialog profil porte la même information (`.profile-version`, « Mon EcoleDirecte — version … ») — seul accès sur mobile. Placé **juste avant** `#profile-form-area`, donc au-dessus des onglets Compte/Sécurité : en pied de dialog, les boutons Annuler/Valider le poussaient hors de l'écran sur mobile (dialog en page pleine). Le placer **dans** `#profile-form-area` ne marcherait pas non plus — cette div est remplacée par `innerHTML` une fois le profil chargé
+- `#profile-bar-actions` étant masqué ≤667px, le menu sandwich porte la même information tout en bas (`.mobile-nav-version`, « Mon EcoleDirecte — version … ») — seul accès sur mobile
 
 ## Label de fraîcheur des données
 - `#freshness-label` (à côté du bouton ↻) rendu par `renderFreshnessLabel()`, rafraîchi chaque minute
@@ -216,16 +216,13 @@ body.dark .postit-content [style*="background"] { background: transparent !impor
   - `#mobile-nav-btn` (bouton hamburger SVG) apparaît dans le header — ouvre `openMobileNav()`
   - `#mobile-current-tab` affiche le nom de l'onglet courant (mis à jour dans `switchTab()`)
   - `#mobile-nav-badge` (point rouge) sur l'icône hamburger quand un onglet a un badge — mis à jour dans `setBadge()`
-  - `openMobileNav()` crée un overlay fullscreen listant tous les onglets de `_currentTabs` avec leurs badges ; clic ferme l'overlay et appelle `switchTab()`
-  - `#profile-bar-actions` masqué sur mobile (dark toggle, engrenage, déconnexion déplacés dans le dialog profil)
+  - `openMobileNav()` crée un overlay fullscreen (`.mobile-nav-overlay`, styles dans style.css) : tous les onglets de `_currentTabs` avec leurs badges (clic → ferme l'overlay et `switchTab()`), puis `.mobile-nav-actions` en bas : thème, Paramètres, Fermer l'application (`.shutdown-btn`, masqué sur le serveur commun), Déconnexion à l'écart, numéro de version. En paysage, le menu défile
+  - Changer de thème laisse le menu ouvert : couleurs en variables CSS seulement, et `applyDark()` met à jour `#mobile-nav-dark-btn`
+  - `#profile-bar-actions` masqué sur mobile : le menu sandwich est le seul accès à ces actions (déplacées du dialog profil le 2026-12-25 : elles concernent l'application, pas le profil)
 
 ## Profil — page pleine sur mobile (≤ 667px)
 - Sur mobile, le dialog profil passe en page pleine : `.profile-dlg-overlay` perd le fond semi-transparent, `.profile-dlg` prend `min-height:100vh;border-radius:0`
 - Le bouton `×` (`.profile-dlg-close`) est masqué ; le bouton `← Retour` (`.profile-dlg-back`) est affiché
-- `.profile-mobile-actions` (caché sur desktop) apparaît sous le header du dialog : 4 boutons (dark mode, paramètres, déconnexion, fermer) en grille `space-around` avec icône + libellé
-- Les actions sur desktop (`#profile-bar-actions`) étant masquées ≤667px, `.profile-mobile-actions` est le seul accès à ces fonctions sur mobile
-- Fermeture du dialog depuis les boutons d'action : `this.closest('.dlg-overlay').remove()` puis ouverture de la fonction cible
-- Bouton dark mode dans le dialog : `id="pma-dark-btn"` — son label/icône est mis à jour par `applyDark()` à chaque toggle (via `innerHTML`)
 - Dialog profil utilise CSS variables (`var(--bg)`, `var(--text)`, `var(--border)`, `var(--input-bg)`) — pas de couleurs inline hardcodées
 
 ## Sub-tabs — défilement horizontal et fade overflow sur mobile (≤ 667px)

@@ -86,9 +86,6 @@
      coloré. `:empty` → rien ne s'affiche si le placeholder n'a pas été substitué. */
   .version-tag { font-size: 11px; color: var(--text3); white-space: nowrap; margin-right: 2px; }
   .version-tag:empty { display: none; }
-  /* Au-dessus des onglets Compte/Sécurité, pas en pied de dialog : en bas, les boutons
-     Annuler/Valider le poussaient hors de l'écran sur mobile (dialog en page pleine). */
-  .profile-version { margin: 0 0 12px; font-size: 11px; color: var(--text3); text-align: center; }
   .profile-info { border-radius: 8px; padding: 4px 6px; margin: -4px -6px; }
   .profile-info > div:first-child { border-radius: 6px; padding: 2px 4px; margin: -2px -4px; transition: background 0.15s; }
   .profile-info > div:first-child:hover { background: var(--bg4); }
@@ -641,44 +638,44 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
   .profile-dlg-back { display: inline-flex; flex-shrink: 0; }
 }
 
-/* ── Profile dialog — actions mobiles ≤ 667px ─────────────────── */
-.profile-mobile-actions { display: none; }
 /* Serveur commun : arrêter le serveur le couperait pour tout le monde (le proxy le refuse aussi) */
 body[data-shared="1"] .shutdown-btn { display: none; }
 
-@media (max-width: 667px) {
-  .profile-mobile-actions {
-    display: flex;
-    justify-content: space-around;
-    gap: 8px;
-    padding: 12px 0 4px;
-    margin-top: 12px;
-    border-top: 1px solid var(--border);
-  }
-  .profile-mobile-actions button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--text2);
-    font-size: 11px;
-    font-family: inherit;
-    flex: 1;
-    min-height: 44px;
-    padding: 6px 4px;
-    border-radius: 8px;
-    transition: background 0.15s;
-  }
-  .profile-mobile-actions button:hover,
-  .profile-mobile-actions button:active { background: var(--bg3); }
-  .profile-mobile-actions .pma-icon {
-    font-size: 20px;
-    line-height: 1;
-  }
-  /* Icônes SVG (bouton Fermer) : `display:block` supprime l'espace de baseline qui
-     décalerait le libellé par rapport aux boutons voisins, dont l'icône est un emoji. */
-  .profile-mobile-actions .pma-icon svg { display: block; }
+/* ── Menu sandwich ouvert (openMobileNav) ─────────────────────── */
+.mobile-nav-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto; /* paysage : les onglets remplissent déjà l'écran */
+  background: var(--bg2);
+  color: var(--text);
+  padding: 1rem 1.5rem;
 }
+.mobile-nav-overlay > * { flex-shrink: 0; }
+.mobile-nav-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 4px 0; font-size: 16px; font-weight: 700; }
+.mobile-nav-item,
+.mobile-nav-actions button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.mobile-nav-item { justify-content: space-between; padding: 14px 12px; margin-bottom: 4px; font-size: 15px; color: var(--text3); }
+.mobile-nav-item.active { background: var(--bg4); color: var(--text); font-weight: 500; }
+.mobile-nav-item-badge { background: #ef4444; color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; flex-shrink: 0; }
+/* margin-top:auto : actions en bas de l'écran quand il reste de la place */
+.mobile-nav-actions { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+.mobile-nav-actions button { gap: 12px; min-height: 44px; padding: 8px 12px; font-size: 14px; color: var(--text2); }
+.mobile-nav-actions button:active { background: var(--bg4); }
+.mobile-nav-actions .mobile-nav-logout { margin-top: 12px; } /* à l'écart, contre un appui par erreur */
+.mobile-nav-action-icon { display: flex; justify-content: center; width: 22px; font-size: 18px; line-height: 1; }
+.mobile-nav-version { margin-top: 8px; font-size: 11px; color: var(--text3); text-align: center; }

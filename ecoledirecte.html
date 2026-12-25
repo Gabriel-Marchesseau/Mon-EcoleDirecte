@@ -336,12 +336,8 @@ function applyDark(dark) {
     const btn = document.getElementById(id);
     if (btn) btn.textContent = icon;
   });
-  const pmaBtn = document.getElementById('pma-dark-btn');
-  if (pmaBtn) {
-    const label = dark ? 'Mode clair' : 'Mode sombre';
-    pmaBtn.innerHTML = `<span class="pma-icon">${icon}</span>${label}`;
-    pmaBtn.title = label;
-  }
+  const navBtn = document.getElementById('mobile-nav-dark-btn'); // menu sandwich, s'il est ouvert
+  if (navBtn) navBtn.innerHTML = `<span class="mobile-nav-action-icon">${icon}</span>${dark ? 'Mode clair' : 'Mode sombre'}`;
 }
 
 function toggleDark() {
