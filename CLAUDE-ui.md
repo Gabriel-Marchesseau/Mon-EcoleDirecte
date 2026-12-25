@@ -112,6 +112,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 ## Paramètres — Notifications (serveur commun)
 - Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun
 - « Rappels de créneaux » + délai (compte élève, hors vue enfant) ; « Nouveaux messages » (compte connecté) ; notes, devoirs, cours (`_elevesSuivis()` : soi-même, ou un groupe par enfant) ; « Afficher les détails ». Appliqués aussitôt, sans « Valider » ; l'état affiché vient du serveur
+- Pendant l'enregistrement, un `.spinner` de 12px au bout de la ligne modifiée (`.notif-attente`)
 - **Aucun message de succès** : seul un échec s'affiche, en rouge, dans une place réservée de deux lignes (`.notif-erreur`), pour que la fenêtre garde sa hauteur ; au redessin, pas de « Chargement… »
 - Le bouton d'essai est dans l'onglet **Diagnostic** (`#settings-notif-essai`, rempli par `_boutonEssai()`), désactivé tant que rien n'est activé sur l'appareil
 - La première case qui demande au serveur de surveiller ouvre une confirmation qui dit ce qu'il gardera ; les identifiants viennent de `ed_session`. Ensuite (`etat.serveur`), cocher ne reconnecte plus

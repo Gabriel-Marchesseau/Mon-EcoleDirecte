@@ -152,6 +152,8 @@ async function renderNotifSettings(erreur = '') {
   // Exécute puis redessine d'après le serveur, qui fait foi.
   const agir = async (element, action) => {
     element.disabled = true;
+    // Tourne jusqu'au redessin ; assez petit pour ne pas changer la hauteur de la ligne
+    element.closest('label')?.appendChild(Object.assign(document.createElement('span'), { className: 'spinner notif-attente' }));
     bloc.querySelector('#notif-erreur').textContent = '';
     let echec = '';
     try { await action(); }

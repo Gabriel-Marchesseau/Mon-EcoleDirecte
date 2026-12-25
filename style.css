@@ -309,6 +309,7 @@
   /* Place réservée (deux lignes) : une erreur ne change pas la hauteur de la fenêtre */
   .settings-notifs .notif-erreur { min-height: 2.8em; font-size: 13px; line-height: 1.4; color: #dc2626; }
   body.dark .settings-notifs .notif-erreur { color: #f87171; }
+  .settings-notifs .notif-attente { width: 12px; height: 12px; margin-left: 0; flex: none; }
   #settings-notif-essai { margin-top: 16px; }
   #settings-notif-essai[hidden] { display: none; }
   .settings-notifs .notif-avis { color: #b45309; font-weight: 500; }
