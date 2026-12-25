@@ -2,7 +2,8 @@
 // secret dans le rapport.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { essai } = require('../outils/essai-sessions');
+const { PassThrough } = require('node:stream');
+const { essai, demander } = require('../outils/essai-sessions');
 
 const b64 = s => Buffer.from(s).toString('base64');
 
@@ -66,4 +67,20 @@ test('réponse qui n\'est pas du JSON : l\'étape est nommée, le contenu n\'est
   const erreur = await essai({ appeler, demander: async () => 'x', dire() {}, noter: t => rapport.push(t) }).catch(e => e.message);
   assert.match(erreur, /réponse illisible à \/v3\/login\.awp \(HTTP 403, text\/html, \d+ caractères, page « Accès refusé »\)/);
   assert.doesNotMatch(erreur, /SECRET/);
+});
+
+test('saisie : deux questions de suite, caractères spéciaux et effacement ; le mot de passe n\'est pas recopié', async () => {
+  const entree = new PassThrough(), sortie = new PassThrough();
+  let ecran = '';
+  sortie.on('data', d => { ecran += d; });
+  const taper = async (cache, texte) => {
+    const reponse = demander('? ', cache, entree, sortie);
+    entree.write(texte);
+    return reponse;
+  };
+  assert.equal(await taper(false, 'prenom.nom\r'), 'prenom.nom');
+  assert.equal(await taper(true, 'é&%+=#"\\ à€Z\x7f!\r'), 'é&%+=#"\\ à€!');
+  assert.equal(await taper(false, '2\r'), '2');
+  assert.doesNotMatch(ecran, /é&|à€/);
+  assert.match(ecran, /\*{5}/);
 });

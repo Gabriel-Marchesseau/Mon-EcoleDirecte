@@ -73,7 +73,7 @@ async function essai({ appeler = requete, demander, dire, noter, attendre }) {
   }
 
   const identifiant = (await demander('Identifiant EcoleDirecte : ')).trim();
-  const motdepasse = (await demander('Mot de passe (non affiché) : ', true)).trim();
+  const motdepasse = (await demander('Mot de passe (des étoiles s\'affichent) : ', true)).trim();
 
   async function connecter(api, fa) {
     await api(`/v3/login.awp?gtk=1&v=${API_VERSION}`, { methode: 'GET' });
@@ -145,12 +145,17 @@ async function essai({ appeler = requete, demander, dire, noter, attendre }) {
   noter('Question 3 : le jeton est encore accepté après 4 heures');
 }
 
-// Saisie au clavier ; `cache` : rien n'est recopié à l'écran.
-function demander(question, cache) {
+// Saisie au clavier ; `cache` : une étoile par caractère, pour voir que la frappe ou le collage est pris.
+function demander(question, cache, entree = process.stdin, sortie = process.stdout) {
   return new Promise(resolve => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    rl.question(question, reponse => { rl.close(); if (cache) process.stdout.write('\n'); resolve(reponse); });
-    if (cache) rl._writeToOutput = () => {};
+    const rl = readline.createInterface({ input: entree, output: sortie, terminal: true });
+    rl.question(question, reponse => { rl.close(); if (cache) sortie.write('\n'); resolve(reponse); });
+    // La question est déjà écrite : ensuite, on redessine nous-mêmes la ligne
+    if (cache) rl._writeToOutput = () => {
+      readline.clearLine(sortie, 0);
+      readline.cursorTo(sortie, 0);
+      sortie.write(question + '*'.repeat(rl.line.length));
+    };
     rl.on('SIGINT', () => process.exit(1));
   });
 }
@@ -168,4 +173,4 @@ if (require.main === module) {
     .catch(e => { noter(`Essai arrêté : ${e.message}`); process.exitCode = 1; });
 }
 
-module.exports = { essai };
+module.exports = { essai, demander };
