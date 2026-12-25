@@ -110,7 +110,6 @@ const TAB_TO_ROUTE = { 'accueil': '/accueil', 'edt': '/edt', 'notes': '/notes', 
 // Paramètres utilisateur — onglets courants + compte actif
 let _currentTabs = [];
 let _currentAccountId = '';
-let _settingsPendingDefault = 'accueil';
 let _settingsOverlayEl = null;
 // Vue enfant (compte parent visualisant un élève associé)
 let _childEleveView = null; // null | { id, nom, prenom, classeId }
@@ -3750,7 +3749,7 @@ function openSettingsDialog() {
   const dlgBg  = dark ? '#242424' : '#fff';
   const dlgText = dark ? '#f0f0ee' : '#1a1a1a';
 
-  _settingsPendingDefault = localStorage.getItem(`ed_default_tab_${_currentAccountId}`) || 'accueil';
+  const parDefaut = localStorage.getItem(`ed_default_tab_${_currentAccountId}`) || 'accueil';
 
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
@@ -3759,7 +3758,7 @@ function openSettingsDialog() {
   _settingsOverlayEl = overlay;
 
   const tabBtns = _currentTabs.map(t => {
-    const isSel = t.id === _settingsPendingDefault;
+    const isSel = t.id === parDefaut;
     return `<button data-tabid="${t.id}" onclick="settingsSelectTab('${t.id}')" style="text-align:left;padding:10px 14px;border-radius:8px;cursor:pointer;font-size:14px;width:100%;background:${isSel ? '#1d4ed8' : (dark ? 'var(--bg3)' : 'var(--bg2)')};color:${isSel ? '#fff' : 'var(--text)'};border:${isSel ? '2px solid #1d4ed8' : '1.5px solid var(--border)'};font-weight:${isSel ? '500' : 'normal'}">${t.label}</button>`;
   }).join('');
 
@@ -3789,10 +3788,6 @@ function openSettingsDialog() {
         <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
         <div id="settings-notif-essai" class="settings-notifs" hidden></div>
       </div>
-    </div>
-    <div id="settings-actions">
-      <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" class="btn" style="height:34px;font-size:13px;padding:0 14px">Annuler</button>
-      <button onclick="saveSettingsDefault()" class="btn btn-primary" style="height:34px;font-size:13px;padding:0 14px">Valider</button>
     </div>`;
 
   overlay.appendChild(dialog);
@@ -3800,14 +3795,12 @@ function openSettingsDialog() {
   renderNotifSettings();
 }
 
-// Annuler / Valider ne concernent que la page par défaut : les autres réglages s'appliquent aussitôt
 function switchSettingsTab(id) {
   document.querySelectorAll('.settings-dlg [data-settings]').forEach(el => el.classList.toggle('active', el.dataset.settings === id));
-  document.getElementById('settings-actions').style.visibility = id === 'affichage' ? '' : 'hidden';
 }
 
 function settingsSelectTab(tabId) {
-  _settingsPendingDefault = tabId;
+  localStorage.setItem(`ed_default_tab_${_currentAccountId}`, tabId); // appliqué aussitôt
   const dark = document.body.classList.contains('dark');
   document.querySelectorAll('#settings-tab-btns button').forEach(btn => {
     const isSel = btn.dataset.tabid === tabId;
@@ -3816,13 +3809,6 @@ function settingsSelectTab(tabId) {
     btn.style.border       = isSel ? '2px solid #1d4ed8' : '1.5px solid var(--border)';
     btn.style.fontWeight   = isSel ? '500' : 'normal';
   });
-}
-
-function saveSettingsDefault() {
-  if (_settingsPendingDefault) {
-    localStorage.setItem(`ed_default_tab_${_currentAccountId}`, _settingsPendingDefault);
-  }
-  if (_settingsOverlayEl) _settingsOverlayEl.remove();
 }
 
 // ── Diagnostic de l'API EcoleDirecte (Paramètres → « Tester l'API EcoleDirecte ») ──────────

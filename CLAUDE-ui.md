@@ -106,7 +106,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 ## Paramètres — fenêtre à onglets
 - `.settings-dlg` (520px au plus) : onglets `.sub-tabs` **Affichage** (page par défaut, sur deux colonnes, une sous 420px), **Notifications** (serveur commun seulement), **Diagnostic** ; `switchSettingsTab(id)`
 - Panneaux superposés dans une grille (`visibility`, pas `display`) : la fenêtre garde la hauteur du plus grand
-- « Annuler / Valider » ne concernent que la page par défaut, donc visibles sur Affichage seulement ; les autres réglages s'appliquent aussitôt
+- Tous les réglages s'appliquent aussitôt, page par défaut comprise : pas de bouton « Annuler / Valider » ; fermeture par la croix ou le fond
 - Un nouveau réglage : dans l'onglet qui convient, ou un nouvel onglet dans `openSettingsDialog()`
 
 ## Paramètres — Notifications (serveur commun)
