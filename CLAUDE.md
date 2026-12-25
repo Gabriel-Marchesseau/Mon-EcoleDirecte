@@ -38,6 +38,8 @@ test/sw.test.js             # Page d'attente de sw.js (vm + faux document) selon
 test/proxy.test.js          # Vrai proxy.js face à un faux EcoleDirecte : proxy local et serveur commun
 test/deploiement-vm.test.js # Cohérence des fichiers de deploiement/vm avec proxy.js
 test/reconnexion.test.js    # Jeton invalide (520/525/401) : reconnexion silencieuse puis rejeu, vrai code d'app.js (vm) + faux fetch
+test/creneaux.test.js       # Créneaux personnels : routes du serveur commun et grille
+creneaux-serveur.js         # Créneaux personnels gardés par le serveur commun (cf. CLAUDE-api.md)
 test/test-api.test.js       # Paramètres → « Tester l'API EcoleDirecte » : vrai code d'app.js (vm) + faux fetch
 deploiement/vm/             # Serveur commun sur la VM de la Freebox (cf. section dédiée)
 Installer_Mon_EcoleDirecte.bat
@@ -54,7 +56,7 @@ CLAUDE-ui.md                # Composants UI notables
 | Onglet | État |
 |--------|------|
 | Accueil | Post-its de l'établissement (`timelineAccueilCommun.awp`), colorés par type (info/alerte/urgence), date et auteur |
-| Emploi du temps | Grille hebdomadaire, nav semaines, sélecteur de semaine via calendrier natif (`edtOpenCalendar`), jours fériés (algo Pâques), jours Congés grisés (body uniquement), dialog au clic, color-coded, cours simultanés affichés côte à côte (`_layoutEdtDay`) |
+| Emploi du temps | **Créneaux personnels** de l'élève (temps de travail), enregistrés sur la VM (cf. CLAUDE-ui.md) ; grille hebdomadaire, nav semaines, sélecteur de semaine via calendrier natif (`edtOpenCalendar`), jours fériés (algo Pâques), jours Congés grisés (body uniquement), dialog au clic, color-coded, cours simultanés affichés côte à côte (`_layoutEdtDay`) |
 | Notes | Tableau trié par trimestre + graphique Chart.js (zones colorées, hachures, légende cliquable, courbe moyenne classe par note) |
 | Devoirs | Liste groupée par date, toggle fait/non-fait (API PUT), badge PJ, détail + PJ téléchargeables, sélection visuelle persistante, filtre "Faits" + filtre "Interros", badge count dans l'onglet |
 | Cours | Trois sous-onglets : **Contenus de séances** (plage de dates, J-14 → aujourd'hui, groupé par jour, filtre par matière) + **Espaces de travail** (liste + explorateur arborescence, lazy-load sous-dossiers, ouverture fichiers dans Collabora Online via WOPI) + **Manuels** (liste manuels numériques, ouverture CAS) |
@@ -245,7 +247,7 @@ But : sur Android (Termux, HTTP sur `localhost:3131` via `HTTP_MODE=1`), le prox
 But : un seul serveur pour la famille, dans la VM déjà créée pour **Mon MELCloud** (son `CLAUDE.md`, « Essai sur une VM de la Freebox Ultra »), en plus des installations existantes. Développé sur la branche `essai-vm-freebox`, **fusionnée dans `main` le 2026-12-20** (essai jugé concluant, bilan dans le `CLAUDE.md` de Mon MELCloud) ; la famille utilise la VM depuis le 2026-12-16. Marche à suivre et retour en arrière : `deploiement/vm/README.md`. **Installé sur la VM le 2026-12-14** (192.168.1.38, version 2026.12.14).
 
 - **`MED_SHARED=1` active tout** ; absente (PC, téléphones), le proxy garde son fonctionnement local : `127.0.0.1`, une seule session, CORS `*`, arrêt depuis l'interface. Seuls changements communs : appel abandonné après 30 s sans donnée (`UPSTREAM_TIMEOUT_MS`, 502), adresse illisible (`//`) refusée en 400 au lieu d'arrêter le proxy, plus de jeton ni de ticket CAS dans le journal.
-- **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Rien n'est enregistré côté serveur : session et mémos restent dans le navigateur.
+- **HTTPS obligatoire** (`MED_TLS_CERT`, `MED_TLS_KEY`) : identifiants et mots de passe traversent le proxy. Refus de démarrer avec `HTTP_MODE=1`. Côté serveur, seuls les **créneaux personnels** de l'emploi du temps sont enregistrés (`/var/lib/mon-ecoledirecte`, cf. CLAUDE-api.md) : session et mémos restent dans le navigateur.
 - **Une session EcoleDirecte par navigateur** (`sessionFor()`, cookies + GTK) : elle était globale, une connexion aurait remplacé les cookies et le GTK des autres. Cookie `__Host-med_sid` posé avec la page HTML (ses premières requêtes simultanées partagent ainsi la même session), jamais transmis à EcoleDirecte. En mémoire : 12 h d'inactivité, 200 au plus ; après un redémarrage, `ensureSession()` refait le GTK au premier appel.
 - **`POST /shutdown`** : seulement depuis la machine elle-même (`isLocalRequest()`, adresse de la connexion, jamais un en-tête). **Pas de proxy inverse sur la même machine sans revoir ce point.**
 - **Pièces jointes envoyées** (corrections de `main` reprises le 2026-12-14) : le fichier entier passe en mémoire. Mesuré sur la VM avec un faux EcoleDirecte : pic de 228 Mo pour un fichier de 100 Mo, 436 Mo pour deux en même temps, d'où `MemoryMax=500M` (au-delà, le service est relancé et l'envoi échoue). Délai sans réponse porté à 5 min pour ces envois (`UPLOAD_TIMEOUT_MS`), 30 s pour le reste.

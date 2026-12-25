@@ -224,6 +224,16 @@ body.dark .postit-content [style*="background"] { background: transparent !impor
 - `#user-class` est `display:none` par défaut ; affiché via `body.is-eleve #user-class { display:block !important }` à ≤667px
 - `#user-name` tronqué (`text-overflow:ellipsis`) en font-size 13px sur mobile élève
 
+## EDT — créneaux personnels
+- **Compte élève seulement** (`_creneauxActifs()`) : jamais en vue enfant ni sur un compte parent. Bloc « Créneaux personnels » d'app.js, après `renderEdtGrid()`
+- Ajout : toucher un espace libre (`edtSlotClick`, une heure, au quart d'heure) ou bouton `#edt-add-btn` « + ». Détail : Supprimer / Modifier / Fait. Dialogs `.creneau-dlg` (style.css, variables de thème)
+- Apparence `.edt-perso` : pointillés violets, crayon SVG (masqué ≤ 667px, titre sur plusieurs lignes), `.fait` estompé avec « ✓ ». Chevauchement : côte à côte, via `_layoutEdtDay()`
+- `renderEdtGrid(cours, monday, perso)` : la grille s'allonge jusqu'à l'heure de fin du dernier créneau **de la semaine affichée** (22h au plus, `_edtFinH` suit pour la ligne « heure actuelle ») ; samedi et dimanche n'apparaissent que s'ils portent un créneau. Les cours y sont rangés **par date**, pas par jour de semaine (la plage demandée à EcoleDirecte contient le dimanche précédent)
+- `paintEdt()` réaffiche la grille à partir de `_edtView` (cours + lundi), sans refaire de requête ; `loadCreneaux()` est lancé par `runEdt()` sans être attendu
+- Titre et note échappés (`_escCreneau`) : saisie libre
+- Samedi ou dimanche, l'emploi du temps s'ouvre sur la semaine suivante (règle existante) : un créneau du week-end en cours se voit en revenant d'une semaine
+- Tests : `test/creneaux.test.js`
+
 ## EDT — badge « cours modifié »
 - Triangle orange SVG (`#f59e0b`, `!` noir) positionné en **bas à droite** de la case (`bottom:2px;right:2px`) — il était auparavant en haut à droite et amputait le nom de la matière
 - La classe `.edt-has-modifie` ne pad plus toute la case : la gouttière de 27px n'est réservée que sur la ligne réellement recouverte — `.edt-event-detail`, ou `.edt-event-name:last-child` quand la case est trop courte (`hPx <= 28`) pour afficher une ligne de détail

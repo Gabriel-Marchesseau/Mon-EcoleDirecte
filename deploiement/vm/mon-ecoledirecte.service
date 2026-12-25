@@ -21,7 +21,12 @@ Environment=MED_SHARED=1
 Environment=MED_TLS_CERT=/etc/mon-ecoledirecte/tls/fullchain.pem
 Environment=MED_TLS_KEY=/etc/mon-ecoledirecte/tls/privkey.pem
 
-# Le serveur ne peut rien ecrire sur le disque et n'a aucun droit particulier.
+# Creneaux personnels de l'emploi du temps : /var/lib/mon-ecoledirecte, donne au service par
+# STATE_DIRECTORY. Garde d'une mise a jour a l'autre.
+StateDirectory=mon-ecoledirecte
+StateDirectoryMode=0700
+
+# Le serveur ne peut rien ecrire d'autre sur le disque et n'a aucun droit particulier.
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict

@@ -418,7 +418,7 @@ window.fetch = async function(input, init) {
   // Mêmes codes que l'appli officielle (401 ajouté le 2026-12-25)
   if (![520, 525, 401].includes(resp.status)) return resp;
   const url = typeof input === 'string' ? input : (input?.url || '');
-  if (!url.startsWith(getProxy() + '/v3/') || /\/(login|connexion\/)/.test(url)) return resp;
+  if (![`${getProxy()}/v3/`, `${getProxy()}/creneaux/`].some(p => url.startsWith(p)) || /\/(login|connexion\/)/.test(url)) return resp;
   const headers = new Headers(init?.headers || {});
   const sentToken = headers.get('X-Token');
   if (!sentToken || !token) return resp;   // requête non authentifiée, ou plus de session
@@ -1356,6 +1356,7 @@ function shutdownApp() {
 function logout() {
   edCache.clear();   // garde les mémos (clé par compte), efface tout le reste
   resetMemos();      // ceux de ce compte ne doivent rester ni en mémoire ni à l'écran
+  resetCreneaux();
   sessionExpired = false;
   token = ''; accountData = null;
   notesData = null; notesPeriod = null;
@@ -4187,12 +4188,16 @@ async function runEdt() {
   document.getElementById('edt-week-label').textContent =
     `Semaine du ${mon.getDate()} ${moisFr[mon.getMonth()]} au ${fri.getDate()} ${moisFr[fri.getMonth()]} ${fri.getFullYear()}`;
 
+  _edtView = null; // pas de réaffichage de la semaine précédente si les créneaux arrivent avant les cours
   const render = (data, isFresh, oldData) => {
-    document.getElementById('edt-result').innerHTML = renderEdtGrid(data, mon);
+    _edtView = { cours: data, mon };
+    paintEdt();
     document.getElementById('spin-edt').style.display = 'none';
     updateFreshnessLabel('edt', Date.now());
     if (isFresh && oldData) _setChangeBadge('edt', badgeCountChanged(oldData, data));
   };
+
+  loadCreneaux(); // sans attendre : la grille se complète quand ils arrivent
 
   await edCache.load(cacheKey, () => fetchEdtData(eleveId, mon), {
     onSpinner: () => { document.getElementById('spin-edt').style.display = 'inline'; document.getElementById('edt-result').innerHTML = centeredSpinner(); },
@@ -4208,10 +4213,12 @@ async function runEdt() {
 // Bornes de la grille EDT — partagées avec la ligne « heure actuelle »
 const EDT_START_H = 8, EDT_END_H = 18, EDT_SLOT_H = 40;
 
+let _edtFinH = EDT_END_H; // fin de la grille affichée, repoussée par un créneau personnel tardif
+
 // Position (px) de l'instant présent dans la grille, ou null si hors plage horaire
 function _edtNowTop(now = new Date()) {
   const nowMin = (now.getHours() - EDT_START_H) * 60 + now.getMinutes();
-  if (nowMin < 0 || nowMin > (EDT_END_H - EDT_START_H) * 60) return null;
+  if (nowMin < 0 || nowMin > (_edtFinH - EDT_START_H) * 60) return null;
   return (nowMin / 60) * EDT_SLOT_H;
 }
 
@@ -4263,22 +4270,27 @@ function _layoutEdtDay(list) {
   return evts;
 }
 
-function renderEdtGrid(cours, monday) {
+// perso : créneaux personnels de l'élève, ou null quand ils ne concernent pas la vue (compte parent)
+function renderEdtGrid(cours, monday, perso = null) {
   const today = new Date(); today.setHours(0,0,0,0);
-  const START_H = EDT_START_H, END_H = EDT_END_H;
-  const TOTAL_MIN = (END_H - START_H) * 60;
+  const jours = ['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'];
+  const dates = jours.map((_, i) => { const d = new Date(monday); d.setDate(monday.getDate() + i); return _ymd(d); });
+  const persoDuJour = i => (perso || []).filter(c => c.date === dates[i]);
+  // Samedi et dimanche : seulement s'ils portent un créneau
+  const indices = [0, 1, 2, 3, 4, ...[5, 6].filter(i => persoDuJour(i).length)];
+  const finPerso = indices.flatMap(persoDuJour).map(c => Math.ceil(_minutes(c.fin) / 60));
+  const START_H = EDT_START_H, END_H = Math.min(Math.max(EDT_END_H, ...finPerso), EDT_PERSO_MAX_H);
+  _edtFinH = END_H;
   const SLOT_H = EDT_SLOT_H; // px par heure
   const GRID_H = SLOT_H * (END_H - START_H);
-  const jours = ['Lun','Mar','Mer','Jeu','Ven'];
   const moisFr = ['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'];
 
-  // Indexer les cours par jour (lundi=0..vendredi=4)
-  const byDay = {0:[],1:[],2:[],3:[],4:[]};
-  const isCongeDay = {0:false,1:false,2:false,3:false,4:false};
+  // Indexer les cours par jour affiché (lundi=0..dimanche=6)
+  const byDay = {0:[],1:[],2:[],3:[],4:[],5:[],6:[]};
+  const isCongeDay = {};
   (cours || []).forEach(c => {
-    const d = new Date(c.start_date.replace(' ','T'));
-    const dayIdx = d.getDay() - 1; // lundi=0
-    if (dayIdx >= 0 && dayIdx <= 4) {
+    const dayIdx = dates.indexOf(c.start_date.split(' ')[0]);
+    if (indices.includes(dayIdx)) {
       if (c.typeCours === 'CONGE') {
         isCongeDay[dayIdx] = true;
       } else {
@@ -4289,7 +4301,7 @@ function renderEdtGrid(cours, monday) {
 
   // Masquer les cours annulés qui se chevauchent avec un cours non-annulé,
   // et attacher leurs infos au cours remplaçant pour affichage dans le dialog.
-  for (let i = 0; i < 5; i++) {
+  for (const i of indices) {
     const day = byDay[i];
     const annules = day.filter(c => c.isAnnule);
     const actifs  = day.filter(c => !c.isAnnule);
@@ -4310,6 +4322,11 @@ function renderEdtGrid(cours, monday) {
     byDay[i] = day.filter(c => !toHide.has(c.id));
   }
 
+  // Les créneaux personnels se placent avec les cours (côte à côte en cas de chevauchement)
+  for (const i of indices) {
+    byDay[i] = byDay[i].concat(persoDuJour(i).map(c => ({ start_date: `${c.date} ${c.debut}:00`, end_date: `${c.date} ${c.fin}:00`, _perso: c })));
+  }
+
   // Colonnes heure
   let timeCol = '<div class="edt-time-col">';
   timeCol += '<div class="edt-header" style="height:36px"></div>';
@@ -4322,7 +4339,7 @@ function renderEdtGrid(cours, monday) {
 
   // Colonnes jours
   let dayCols = '';
-  for (let i = 0; i < 5; i++) {
+  for (const i of indices) {
     const dayDate = new Date(monday); dayDate.setDate(monday.getDate() + i);
     const isPast  = dayDate < today;
     const isToday = dayDate.getTime() === today.getTime() && !isFerie(today);
@@ -4336,7 +4353,8 @@ function renderEdtGrid(cours, monday) {
       <span>${jours[i]}</span>
       <span style="font-size:14px;font-weight:400">${dayDate.getDate()} ${moisFr[dayDate.getMonth()]}</span>
     </div>`;
-    dayCols += `<div class="edt-day-body" style="position:relative;height:${GRID_H}px;overflow:hidden">`;
+    const clic = perso ? ` data-date="${dates[i]}" onclick="edtSlotClick(event)"` : '';
+    dayCols += `<div class="edt-day-body"${clic} style="position:relative;height:${GRID_H}px;overflow:hidden">`;
 
     if (isFer) {
       dayCols += `<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--text4);z-index:1;pointer-events:none">Férié</div>`;
@@ -4353,6 +4371,10 @@ function renderEdtGrid(cours, monday) {
       const durMin = (end - start) / 60000;
       const topPx  = (topMin / 60) * SLOT_H;
       const hPx    = Math.max((durMin / 60) * SLOT_H - 2, 18);
+      // Cours simultanés : partage de la largeur de la colonne du jour
+      const colW   = 100 / (ev.nCols || 1);
+      const posCss = `left:calc(${(ev.col || 0) * colW}% + 2px);width:calc(${colW}% - 4px);right:auto;`;
+      if (c._perso) { dayCols += _creneauHtml(c._perso, `top:${topPx}px;height:${hPx}px;${posCss}`, hPx); return; }
       const bg     = c.isAnnule ? '#f5f5f5' : (c.color || '#e0e7ff');
       // Calculer couleur texte (sombre sur fond clair)
       const hex = c.color ? c.color.replace('#','') : 'e0e7ff';
@@ -4375,9 +4397,6 @@ function renderEdtGrid(cours, monday) {
         }))
       })).replace(/'/g, '%27');
       const detail2 = c.salle ? c.salle : (c.classe && c.classe.trim() && !c.text.trim() ? c.classe.split('\n')[0] : '');
-      // Cours simultanés : partage de la largeur de la colonne du jour
-      const colW   = 100 / (ev.nCols || 1);
-      const posCss = `left:calc(${(ev.col || 0) * colW}% + 2px);width:calc(${colW}% - 4px);right:auto;`;
       dayCols += `<div class="edt-event${c.isAnnule?' annule':''}${c.isModifie?' edt-has-modifie':''}" onclick="openEdtDialog('${cData}')" style="top:${topPx}px;height:${hPx}px;${posCss}background:${bg};border-left:3px solid ${c.isAnnule?'var(--border)':c.color};cursor:pointer">
         ${c.isModifie ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 18" width="23" height="20" style="position:absolute;bottom:2px;right:2px;" title="Cours modifié"><polygon points="10,1 19,17 1,17" fill="#f59e0b" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><text x="10" y="15.5" text-anchor="middle" font-size="11" font-weight="900" fill="#000">!</text></svg>` : ''}
         <div class="edt-event-name" style="color:${fg}">${displayText}</div>
@@ -4398,7 +4417,208 @@ function renderEdtGrid(cours, monday) {
   }
 
   _startEdtNowTimer();
-  return `<div class="edt-grid">${timeCol}${dayCols}</div>`;
+  return `<div class="edt-grid" style="grid-template-columns:44px repeat(${indices.length},minmax(0,1fr))">${timeCol}${dayCols}</div>`;
+}
+
+// ── Créneaux personnels de l'emploi du temps ───────────────────────────────
+// Compte élève seulement. Serveur commun : enregistrés sur la VM (/creneaux/…), avec une copie de
+// consultation dans le navigateur. Ailleurs : dans le navigateur seulement.
+const EDT_PERSO_MAX_H = 22;
+let _creneaux = [];
+let _creneauxEleve = '';
+let _creneauxSeq = 0, _creneauxSeqLu = 0; // une réponse plus ancienne n'écrase pas une plus récente
+let _edtView = null; // { cours, mon } : ce que la grille affiche
+
+const CRENEAU_ICONE = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+function _ymd(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function _minutes(h) { return Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5)); }
+function _heure(min) { return `${String(Math.floor(min / 60)).padStart(2,'0')}:${String(min % 60).padStart(2,'0')}`; }
+function _escCreneau(s) { return String(s || '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function _creneauxPartages() { return document.body.dataset.shared === '1'; }
+function _creneauxCle(eleveId) { return `${_creneauxPartages() ? 'creneaux-copie' : 'creneaux'}:${eleveId}`; }
+function _creneauxActifs() {
+  const acc = accountData?.accounts ? accountData.accounts[0] : accountData;
+  return !_childEleveView && acc?.typeCompte === 'E';
+}
+function _creneauxMessage(texte) {
+  const el = document.getElementById('edt-perso-status');
+  if (el) el.textContent = texte;
+}
+function resetCreneaux() { _creneaux = []; _creneauxEleve = ''; _edtView = null; _creneauxMessage(''); }
+
+function paintEdt() {
+  const el = document.getElementById('edt-result');
+  if (el && _edtView) el.innerHTML = renderEdtGrid(_edtView.cours, _edtView.mon, _creneauxActifs() ? _creneaux : null);
+}
+
+async function _appelCreneaux(eleveId, method, suite = '', creneau) {
+  if (!token) throw new Error('session expirée, reconnectez-vous');
+  const seq = ++_creneauxSeq;
+  const headers = { 'X-Token': token };
+  if (twoFaToken) headers['2fa-token'] = twoFaToken;
+  let d;
+  try {
+    const resp = await fetch(`${getProxy()}/creneaux/${eleveId}${suite}`, { method, headers, body: creneau && JSON.stringify(creneau) });
+    d = await resp.json();
+  } catch { throw new Error('serveur injoignable'); }
+  if (d.code !== 200) throw new Error(d.message || `code ${d.code}`);
+  if (eleveId !== _creneauxEleve || seq < _creneauxSeqLu) return;
+  _creneauxSeqLu = seq;
+  _creneaux = d.data;
+  await edCache.set(_creneauxCle(eleveId), _creneaux);
+}
+
+async function loadCreneaux() {
+  const actif = _creneauxActifs();
+  const bouton = document.getElementById('edt-add-btn');
+  if (bouton) bouton.style.display = actif ? '' : 'none';
+  _creneauxMessage('');
+  if (!actif) return;
+  const eleveId = getEleveId();
+  if (eleveId !== _creneauxEleve) { _creneaux = []; _creneauxEleve = eleveId; }
+  const copie = await edCache.get(_creneauxCle(eleveId));
+  if (eleveId !== _creneauxEleve) return;
+  if (copie) { _creneaux = copie.data || []; paintEdt(); }
+  if (!_creneauxPartages() || !token) return;
+  try { await _appelCreneaux(eleveId, 'GET'); paintEdt(); }
+  catch (e) { _creneauxMessage(`Créneaux personnels non actualisés : ${e.message}.`); }
+}
+
+// Ajoute ou remplace (creneau), ou supprime (supprimerId). Lève une erreur si rien n'est enregistré.
+async function _enregistrerCreneaux(creneau, supprimerId) {
+  const eleveId = _creneauxEleve;
+  if (_creneauxPartages()) {
+    if (supprimerId) await _appelCreneaux(eleveId, 'DELETE', `/${supprimerId}`);
+    else await _appelCreneaux(eleveId, 'POST', '', creneau);
+  } else {
+    const liste = _creneaux.filter(c => c.id !== (supprimerId || creneau.id));
+    if (creneau) liste.push(creneau);
+    if (!await edCache.set(_creneauxCle(eleveId), liste)) throw new Error('le navigateur refuse l\'enregistrement');
+    _creneaux = liste;
+  }
+  _creneauxMessage('');
+}
+
+function _creneauHtml(c, position, hPx) {
+  const detail = hPx > 28 ? `<div class="edt-event-detail">${c.debut} – ${c.fin}</div>` : '';
+  return `<div class="edt-event edt-perso${c.fait ? ' fait' : ''}" onclick="openCreneauDetail('${_escCreneau(c.id)}')" style="${position}">
+    <div class="edt-event-name">${CRENEAU_ICONE} ${c.fait ? '✓ ' : ''}${_escCreneau(c.titre)}</div>
+    ${detail}
+  </div>`;
+}
+
+// Toucher un espace libre : nouveau créneau d'une heure, au quart d'heure
+function edtSlotClick(e) {
+  if (e.target !== e.currentTarget) return;
+  const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
+  const min = Math.min(EDT_START_H * 60 + Math.max(0, Math.floor(y / EDT_SLOT_H * 4) * 15), EDT_PERSO_MAX_H * 60 - 15);
+  openCreneauForm({ date: e.currentTarget.dataset.date, debut: _heure(min), fin: _heure(Math.min(min + 60, EDT_PERSO_MAX_H * 60)) });
+}
+
+function _creneauDialog(html) {
+  document.getElementById('creneau-dlg')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'creneau-dlg';
+  overlay.className = 'dlg-overlay';
+  overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
+  overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
+  overlay.innerHTML = `<div class="creneau-dlg">
+    <button class="creneau-close" onclick="document.getElementById('creneau-dlg').remove()" aria-label="Fermer">×</button>
+    ${html}
+    <div id="creneau-dlg-status" class="creneau-dlg-status"></div>
+  </div>`;
+  document.body.appendChild(overlay);
+}
+
+// valeurs : un créneau existant (avec id) ou les valeurs proposées pour un nouveau
+function openCreneauForm(valeurs = {}) {
+  let date = valeurs.date;
+  if (!date) { // bouton « + » : aujourd'hui s'il est dans la semaine affichée, sinon son lundi
+    const lundi = getMondayOfWeek(edtWeekOffset);
+    date = _ymd(edtWeekOffset === 0 ? new Date() : lundi);
+  }
+  const champ = (id, type, valeur, extra = '') => `<input id="${id}" type="${type}" value="${_escCreneau(valeur)}" ${extra}>`;
+  _creneauDialog(`
+    <div class="creneau-titre">${valeurs.id ? 'Modifier le créneau' : 'Nouveau créneau'}</div>
+    <label>Titre${champ('creneau-titre', 'text', valeurs.titre, 'maxlength="100" placeholder="Préparer l\'exposé d\'histoire"')}</label>
+    <label>Date${champ('creneau-date', 'date', date)}</label>
+    <div class="creneau-heures">
+      <label>Début${champ('creneau-debut', 'time', valeurs.debut || '17:00', 'min="08:00" max="22:00" step="900"')}</label>
+      <label>Fin${champ('creneau-fin', 'time', valeurs.fin || '18:00', 'min="08:00" max="22:00" step="900"')}</label>
+    </div>
+    <label>Note (facultative)<textarea id="creneau-note" rows="3" maxlength="1000">${_escCreneau(valeurs.note)}</textarea></label>
+    <div class="creneau-actions">
+      <button class="creneau-btn" onclick="document.getElementById('creneau-dlg').remove()">Annuler</button>
+      <button class="creneau-btn primaire" onclick="saveCreneauForm(this, '${_escCreneau(valeurs.id || '')}')">Enregistrer</button>
+    </div>`);
+  if (!valeurs.id) setTimeout(() => document.getElementById('creneau-titre')?.focus(), 50);
+}
+
+async function saveCreneauForm(bouton, id) {
+  const lu = nom => document.getElementById(`creneau-${nom}`).value.trim();
+  const status = document.getElementById('creneau-dlg-status');
+  const c = {
+    id: id || crypto.randomUUID(), titre: lu('titre'), date: lu('date'), debut: lu('debut'), fin: lu('fin'),
+    note: lu('note'), fait: !!_creneaux.find(x => x.id === id)?.fait,
+  };
+  const erreur = !c.titre ? 'Le titre est obligatoire.'
+    : !c.date ? 'La date est obligatoire.'
+    : !c.debut || !c.fin || c.debut >= c.fin ? 'L\'heure de fin doit suivre l\'heure de début.'
+    : c.debut < '08:00' || c.fin > '22:00' ? 'Les créneaux vont de 8h à 22h.' : '';
+  if (erreur) { status.textContent = erreur; return; }
+  bouton.disabled = true;
+  try { await _enregistrerCreneaux(c); }
+  catch (e) { status.textContent = `Non enregistré : ${e.message}.`; bouton.disabled = false; return; }
+  document.getElementById('creneau-dlg')?.remove();
+  _afficherSemaineDe(c.date);
+}
+
+// Après un enregistrement, montre la semaine du créneau
+function _afficherSemaineDe(date) {
+  const lundi = new Date(`${date}T00:00:00`);
+  lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7);
+  const offset = Math.round((lundi - getMondayOfWeek(0)) / (7 * 24 * 60 * 60 * 1000));
+  if (offset === edtWeekOffset) { paintEdt(); return; }
+  edtWeekOffset = offset;
+  runEdt();
+}
+
+function openCreneauDetail(id) {
+  const c = _creneaux.find(x => x.id === id);
+  if (!c) return;
+  const jour = new Date(`${c.date}T00:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  _creneauDialog(`
+    <div class="creneau-titre">${_escCreneau(c.titre)}</div>
+    <div class="creneau-quand">${jour}, ${c.debut} → ${c.fin}${c.fait ? ' · Fait ✓' : ''}</div>
+    ${c.note ? `<div class="creneau-note">${_escCreneau(c.note)}</div>` : ''}
+    <div class="creneau-actions">
+      <button class="creneau-btn danger" onclick="deleteCreneau(this, '${_escCreneau(c.id)}')">Supprimer</button>
+      <button class="creneau-btn" onclick="openCreneauForm(_creneaux.find(x => x.id === '${_escCreneau(c.id)}'))">Modifier</button>
+      <button class="creneau-btn primaire" onclick="toggleCreneauFait(this, '${_escCreneau(c.id)}')">${c.fait ? 'Pas fait' : 'Fait'}</button>
+    </div>`);
+}
+
+async function _actionCreneau(bouton, action) {
+  bouton.disabled = true;
+  try { await action(); }
+  catch (e) {
+    document.getElementById('creneau-dlg-status').textContent = `Non enregistré : ${e.message}.`;
+    bouton.disabled = false;
+    return;
+  }
+  document.getElementById('creneau-dlg')?.remove();
+  paintEdt();
+}
+
+function toggleCreneauFait(bouton, id) {
+  const c = _creneaux.find(x => x.id === id);
+  if (c) return _actionCreneau(bouton, () => _enregistrerCreneaux({ ...c, fait: !c.fait }));
+}
+
+function deleteCreneau(bouton, id) {
+  if (!window.confirm('Supprimer ce créneau ?')) return;
+  return _actionCreneau(bouton, () => _enregistrerCreneaux(null, id));
 }
 
 function switchTab(id, fromPopstate = false) {

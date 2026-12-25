@@ -46,7 +46,7 @@ function page() {
     indexedDB: fakeIndexedDB(rows), window: { dispatchEvent() {} }, CustomEvent, console,
     localStorage: { removeItem() {} }, history: { replaceState() {} }, tabBadges: {},
     document: { body: { classList: { contains: () => false } }, getElementById: id => elements[id] ||= element(), querySelector: () => null, querySelectorAll: () => [] },
-    updateFreshnessLabel() {}, checkTabUpdates() {}, resetMsgSearch() {},
+    updateFreshnessLabel() {}, checkTabUpdates() {}, resetMsgSearch() {}, resetCreneaux() {},
     sessionExpired: false, token: '', accountData: null, notesData: null, notesPeriod: null, _childEleveView: null,
     getEleveId: () => context.accountData?.id || '',
   });
@@ -120,4 +120,13 @@ test('compte change pendant la lecture des memos : ceux du precedent ne sont pas
   p.login(123);
   await reading;
   assert.deepEqual(p.titres(), []);
+});
+
+test('deconnexion : les creneaux enregistres dans le navigateur restent, la copie de ceux du serveur part', async () => {
+  const p = page();
+  await p.run(`edCache.set('creneaux:11', [1])`);
+  await p.run(`edCache.set('creneaux-copie:11', [2])`);
+  p.run('logout()');
+  await settle();
+  assert.deepEqual([...p.rows.keys()], ['creneaux:11']);
 });

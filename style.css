@@ -283,6 +283,39 @@
   #edt-week-label { font-size: 13px; color: var(--text2); font-weight: 500; }
   .edt-week-label-btn { flex: 1; justify-content: center; transition: background 0.15s, border-color 0.15s; }
   .edt-week-label-btn:hover { background: var(--bg3); border-color: var(--text4); }
+  /* Créneaux personnels : pointillés violets, pour ne pas les confondre avec un cours */
+  .edt-perso { background: #f5f3ff; border: 1.5px dashed #7c3aed; color: #4c1d95; }
+  body.dark .edt-perso { background: #2e2350; border-color: #a78bfa; color: #ddd6fe; }
+  .edt-perso.fait { opacity: 0.6; }
+  /* Jour passé : grisé comme un cours, mais encore lisible (à cocher « Fait » après coup) */
+  body.dark .edt-day-col.past .edt-perso { filter: grayscale(60%) brightness(0.8); }
+  body.dark .edt-day-col.past .edt-perso .edt-event-name,
+  body.dark .edt-day-col.past .edt-perso .edt-event-detail { color: #c4c4c4 !important; }
+  /* Colonnes étroites : le titre passe à la ligne, sans le crayon (les pointillés suffisent) */
+  @media (max-width: 667px) {
+    .edt-perso .edt-event-name { white-space: normal; overflow-wrap: anywhere; font-size: 11px; line-height: 1.2; }
+    .edt-perso svg { display: none; }
+  }
+  .edt-day-body[data-date] { cursor: copy; }
+  .edt-perso-status { font-size: 12px; color: #b45309; margin: -6px 0 8px; }
+  .edt-perso-status:empty { display: none; }
+  body.dark .edt-perso-status { color: #f59e0b; }
+  .creneau-dlg { position: relative; background: var(--bg2); color: var(--text); border-radius: 12px; padding: 20px; width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 32px rgba(0,0,0,0.35); }
+  .creneau-close { position: absolute; top: 10px; right: 12px; background: none; border: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--text3); }
+  .creneau-titre { font-weight: 600; font-size: 15px; padding-right: 24px; overflow-wrap: anywhere; }
+  .creneau-quand { font-size: 14px; color: var(--text2); }
+  .creneau-note { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .creneau-dlg label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text3); }
+  .creneau-dlg input, .creneau-dlg textarea { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
+  body.dark .creneau-dlg input { color-scheme: dark; }
+  .creneau-heures { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .creneau-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .creneau-btn { padding: 7px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg2); color: var(--text); font-size: 13px; font-weight: 500; cursor: pointer; }
+  .creneau-btn.primaire { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+  .creneau-btn.danger { margin-right: auto; color: #b91c1c; }
+  body.dark .creneau-btn.danger { color: #fca5a5; }
+  .creneau-dlg-status { font-size: 13px; color: #b91c1c; text-align: right; }
+  .creneau-dlg-status:empty { display: none; }
 
 /* ── Séances date range picker ───────────────────────────────────────────── */
 .seances-date-range {

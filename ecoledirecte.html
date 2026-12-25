@@ -133,7 +133,9 @@
           <input type="date" id="edt-date-picker" style="position:absolute;opacity:0;pointer-events:none;width:0;height:0">
         </div>
         <button class="btn" onclick="edtNav(1)">&#8594;</button>
+        <button class="btn" id="edt-add-btn" onclick="openCreneauForm()" title="Ajouter un créneau personnel" aria-label="Ajouter un créneau personnel" style="display:none">+</button>
       </div>
+      <div id="edt-perso-status" class="edt-perso-status" role="status"></div>
       <span id="spin-edt" style="display:none"><span class="spinner"></span></span>
       <div id="edt-result" style="flex:1;overflow-y:auto;min-height:0"></div>
     </div>
@@ -439,7 +441,8 @@ const edCache = {
     } catch { return false; }
   },
 
-  // Vider le cache, SAUF les mémos : ils n'existent que dans ce navigateur, les effacer les perdrait
+  // Vider le cache, SAUF les mémos et les créneaux personnels (hors serveur commun) : ils n'existent que
+  // dans ce navigateur, les effacer les perdrait. La copie « creneaux-copie: » du serveur, elle, part.
   async clear() {
     try {
       const db = await openDB();
@@ -447,7 +450,7 @@ const edCache = {
         const tx  = db.transaction(ED_CACHE_STORE, 'readwrite');
         const store = tx.objectStore(ED_CACHE_STORE);
         store.getAllKeys().onsuccess = e => e.target.result
-          .filter(key => !key.startsWith('memos:'))
+          .filter(key => !key.startsWith('memos:') && !key.startsWith('creneaux:'))
           .forEach(key => store.delete(key));
         tx.oncomplete = () => resolve(true);
         tx.onerror    = () => resolve(false);

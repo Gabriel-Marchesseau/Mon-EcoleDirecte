@@ -65,6 +65,17 @@
 
 ---
 
+## Créneaux personnels (`creneaux-serveur.js`, serveur commun seulement)
+
+Rien à voir avec l'API EcoleDirecte : ce sont des routes du proxy, actives avec `MED_SHARED=1`.
+
+- `GET /creneaux/{eleveId}` (liste), `POST /creneaux/{eleveId}` (ajoute, ou remplace si même `id`), `DELETE /creneaux/{eleveId}/{id}`. Réponse `{ code, data: [liste à jour] }` ou `{ code, message }`, le code étant aussi le statut HTTP
+- Créneau : `{ id, titre (≤ 100), date 'AAAA-MM-JJ', debut 'HH:MM', fin 'HH:MM' (08:00–22:00), note (≤ 1000), fait }` ; 500 au plus par élève ; les champs inconnus sont ignorés
+- **Accès** : en-têtes `X-Token` (et `2fa-token`). Le serveur demande l'emploi du temps de cet élève à EcoleDirecte avec ce jeton ; seul un `code` 200 ouvre l'accès (mémorisé 5 min). 520/525 sont rendus tels quels (l'interface se reconnecte et rejoue), tout autre code donne 403. **Suppose qu'EcoleDirecte refuse l'emploi du temps d'un élève étranger au compte : pas encore vérifié sur le vrai serveur**
+- Dossier : `MED_DATA_DIR`, sinon `STATE_DIRECTORY` (posé par `StateDirectory=` du service). Fichier abîmé : erreur 500, jamais écrasé. Le journal ne reçoit aucun contenu de créneau
+
+---
+
 ## Cache IndexedDB (`edCache` — inline dans `ecoledirecte.html`)
 
 ```js
@@ -97,6 +108,8 @@ espace-content:{espaceId}
 manuels:{eleveId}
 contacts:{tab}:{eleveId}      ← tab = teachers | staff | tutors
 memos:{eleveId}               ← mémos locaux (pas d'API EcoleDirecte, stockage pur IndexedDB)
+creneaux:{eleveId}            ← créneaux personnels hors serveur commun (gardés à la déconnexion, comme les mémos)
+creneaux-copie:{eleveId}      ← copie de consultation des créneaux de la VM (effacée à la déconnexion)
 accueil:{eleveId}             ← post-its de l'établissement
 portemonnaie:{eleveId}        ← soldes et écritures porte-monnaie
 documents-parent:{eleveId}    ← documents famille (page Documents parent)

@@ -9,6 +9,7 @@ const http   = require('http');
 const fs     = require('fs');
 const path   = require('path');
 const crypto = require('crypto');
+const { creerCreneaux } = require('./creneaux-serveur');
 
 const DEBUG     = process.env.DEBUG === '1';
 const HTTP_MODE = process.env.HTTP_MODE === '1';
@@ -200,6 +201,23 @@ function sharedManifest(content, host = '') {
   return JSON.stringify(manifest, null, 2);
 }
 
+// Créneaux personnels (serveur commun seulement ; ailleurs ils restent dans le navigateur). Le dossier
+// vient de StateDirectory= du service systemd, le seul endroit où il a le droit d'écrire.
+const creneaux = SHARED && creerCreneaux({
+  dossier: process.env.MED_DATA_DIR || process.env.STATE_DIRECTORY || null,
+  journal: logAlways,
+  async verifierAcces(req, res, eleveId) {
+    const session = sessionFor(req, res);
+    await ensureSession(session);
+    const extraHeaders = { 'X-Token': req.headers['x-token'] };
+    if (req.headers['2fa-token']) extraHeaders['2fa-token'] = req.headers['2fa-token'];
+    const jour = new Date().toISOString().substring(0, 10);
+    const body = `data=${encodeURIComponent(JSON.stringify({ dateDebut: jour, dateFin: jour }))}`;
+    const r = await apiRequest(session, 'POST', `/v3/E/${eleveId}/emploidutemps.awp?verbe=get&v=${API_VERSION}`, body, extraHeaders);
+    return JSON.parse(r.body).code;
+  },
+});
+
 const server = HTTP_MODE
   ? http.createServer()
   : https.createServer(sslOptions);
@@ -219,6 +237,8 @@ server.on('request', async (req, res) => {
   try { parsedUrl = new URL(req.url, 'https://localhost'); }
   catch { res.writeHead(400); res.end(); return; } // ex. « // » : sans ce garde, le proxy s'arrêtait
   const targetPath = parsedUrl.pathname + (parsedUrl.search || '');
+
+  if (creneaux && await creneaux(req, res, parsedUrl.pathname)) return;
 
   // Endpoint CAS redirect — suit la redirection authentifiée et renvoie l'URL finale
   if (parsedUrl.pathname === '/cas-redirect' && req.method === 'GET') {
