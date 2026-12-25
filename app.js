@@ -3791,6 +3791,7 @@ function openSettingsDialog() {
       <div class="settings-panel" data-settings="diagnostic">
         <div style="font-size:13px;color:var(--text3);margin-bottom:10px">Interroge EcoleDirecte pour chaque onglet et affiche sa réponse</div>
         <button id="settings-api-diag-btn" onclick="openApiDiagnostic()" class="btn" style="height:34px;font-size:13px;padding:0 14px;width:100%"${(!token || sessionExpired) ? ' disabled title="Connexion à EcoleDirecte nécessaire"' : ''}>Tester l'API EcoleDirecte</button>
+        <div id="settings-notif-essai" class="settings-notifs" hidden></div>
       </div>
     </div>
     <div id="settings-actions">

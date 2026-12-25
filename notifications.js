@@ -89,16 +89,21 @@ function _elevesSuivis() {
   return (acc.profile?.eleves || acc.eleves || []).map(e => ({ id: String(e.id), prenom: e.prenom || `Élève ${e.id}` }));
 }
 
-// Remplit #settings-notifs (dialog des Paramètres). Les choix s'appliquent aussitôt.
-async function renderNotifSettings(statut = '') {
+// Remplit #settings-notifs (dialog des Paramètres) et le bouton d'essai de l'onglet Diagnostic. Les choix
+// s'appliquent aussitôt ; seul un échec est signalé.
+async function renderNotifSettings(erreur = '') {
   const bloc = document.getElementById('settings-notifs');
   if (!bloc || document.body.dataset.shared !== '1') return;
   bloc.hidden = false;
-  const info = texte => { bloc.innerHTML = `<div class="info">${texte}</div>`; };
+  const essai = document.getElementById('settings-notif-essai');
+  const info = texte => {
+    bloc.innerHTML = `<div class="info">${texte}</div>`;
+    if (essai) essai.hidden = true;
+  };
   if (!_notifsDisponibles()) return info('Ce navigateur ne gère pas les notifications.');
   if (Notification.permission === 'denied') return info('Les notifications sont bloquées pour ce site : autorisez-les dans les réglages du navigateur.');
 
-  if (!statut) info('Chargement…');
+  if (!bloc.querySelector('label')) info('Chargement…'); // au redessin, l'affichage reste en place
   let etat;
   try {
     const abonnement = await _abonnement();
@@ -125,8 +130,7 @@ async function renderNotifSettings(statut = '') {
     <div class="notif-eleves"></div>
     ${etat.messagesPossibles ? `<label><input type="checkbox" id="notif-apercu"${coche(etat.apercu)}${surveille ? '' : ' disabled'}> Afficher les détails (expéditeur, matière…)</label>` : ''}
     ${etat.avis ? '<div class="info notif-avis"></div>' : ''}
-    <button id="notif-essai" class="btn"${rappels || surveille ? '' : ' disabled'}>Envoyer une notification d'essai</button>
-    <div id="notif-status" class="info" role="status"></div>`;
+    <div id="notif-erreur" class="notif-erreur" role="alert"></div>`;
   if (etat.avis) bloc.querySelector('.notif-avis').textContent = etat.avis;
   // Un groupe de cases par élève ; le prénom est écrit en texte, jamais en HTML
   const zone = bloc.querySelector('.notif-eleves');
@@ -142,18 +146,17 @@ async function renderNotifSettings(statut = '') {
       zone.appendChild(label);
     }
   }
-  const status = bloc.querySelector('#notif-status');
-  status.textContent = statut;
+  bloc.querySelector('#notif-erreur').textContent = erreur;
 
   const endpoint = async () => (await _abonnement())?.endpoint || '';
   // Exécute puis redessine d'après le serveur, qui fait foi.
-  const agir = async (element, attente, texte, action) => {
+  const agir = async (element, action) => {
     element.disabled = true;
-    status.textContent = attente;
-    let message = texte;
+    bloc.querySelector('#notif-erreur').textContent = '';
+    let echec = '';
     try { await action(); }
-    catch (e) { message = `Échec : ${e.message}.`; }
-    await renderNotifSettings(message);
+    catch (e) { echec = `Échec : ${e.message.replace(/\.$/, '')}.`; }
+    await renderNotifSettings(echec);
   };
   // Décocher le dernier type désabonne le navigateur
   const retirer = async changement => {
@@ -172,7 +175,7 @@ async function renderNotifSettings(statut = '') {
   };
   const brancher = (id, evenement, fonction) => { const el = bloc.querySelector(id); if (el) el[evenement] = () => fonction(el); };
 
-  brancher('#notif-creneaux', 'onchange', el => agir(el, '', el.checked ? 'Rappels activés sur cet appareil.' : 'Rappels désactivés sur cet appareil.', async () => {
+  brancher('#notif-creneaux', 'onchange', el => agir(el, async () => {
     if (!el.checked) return retirer({ creneaux: false });
     const delai = Number(bloc.querySelector('#notif-delai').value);
     const abonnement = await _abonner();
@@ -180,21 +183,34 @@ async function renderNotifSettings(statut = '') {
   }));
   brancher('#notif-messages', 'onchange', el => {
     if (!accepte(el)) return;
-    return agir(el, el.checked && !etat.serveur ? 'Vérification auprès d\'EcoleDirecte…' : '', el.checked ? 'Messages activés sur cet appareil.' : 'Messages désactivés sur cet appareil.',
-      () => el.checked ? confier({ messages: true }, { messages: true }) : retirer({ messages: false }));
+    return agir(el, () => el.checked ? confier({ messages: true }, { messages: true }) : retirer({ messages: false }));
   });
   zone.querySelectorAll('input').forEach(el => el.onchange = () => {
     if (!accepte(el)) return;
     const [type, id] = el.dataset.suivi.split(':');
     const choix = { ...suivi, [id]: [...(suivi[id] || []).filter(t => t !== type), ...(el.checked ? [type] : [])] };
     if (!choix[id].length) delete choix[id];
-    return agir(el, el.checked && !etat.serveur ? 'Vérification auprès d\'EcoleDirecte…' : '', 'Réglage enregistré.',
-      () => el.checked ? confier({ suivi: choix }, { suivi: choix }) : retirer({ suivi: choix }));
+    return agir(el, () => el.checked ? confier({ suivi: choix }, { suivi: choix }) : retirer({ suivi: choix }));
   });
   // Sans abonnement, le délai choisi sera envoyé à l'activation
-  if (etat.abonne) brancher('#notif-delai', 'onchange', el => agir(el, '', 'Délai enregistré.', async () => _appelPush('appareil', { endpoint: await endpoint(), delai: Number(el.value) })));
-  brancher('#notif-apercu', 'onchange', el => agir(el, '', 'Réglage enregistré.', async () => _appelPush('appareil', { endpoint: await endpoint(), apercu: el.checked })));
-  brancher('#notif-essai', 'onclick', el => agir(el, '', 'Essai envoyé.', async () => _appelPush('appareil/essai', { endpoint: await endpoint() })));
+  if (etat.abonne) brancher('#notif-delai', 'onchange', el => agir(el, async () => _appelPush('appareil', { endpoint: await endpoint(), delai: Number(el.value) })));
+  brancher('#notif-apercu', 'onchange', el => agir(el, async () => _appelPush('appareil', { endpoint: await endpoint(), apercu: el.checked })));
+  if (essai) _boutonEssai(essai, rappels || surveille, endpoint);
+}
+
+// Bouton d'essai, dans l'onglet Diagnostic. La notification reçue est la confirmation.
+function _boutonEssai(zone, actif, endpoint) {
+  zone.hidden = false;
+  zone.innerHTML = `<button id="notif-essai" class="btn"${actif ? '' : ' disabled title="Activez d\'abord une notification sur cet appareil"'}>Envoyer une notification d'essai</button>
+    <div class="notif-erreur" role="alert"></div>`;
+  const bouton = zone.querySelector('button');
+  bouton.onclick = async () => {
+    bouton.disabled = true;
+    zone.querySelector('.notif-erreur').textContent = '';
+    try { await _appelPush('appareil/essai', { endpoint: await endpoint() }); }
+    catch (e) { zone.querySelector('.notif-erreur').textContent = `Échec : ${e.message.replace(/\.$/, '')}.`; }
+    bouton.disabled = false;
+  };
 }
 
 // ── Ouverture depuis une notification ──────────────────────────────────
