@@ -184,7 +184,7 @@ test('grille : un créneau qui chevauche un cours se place à côté, titre éch
   const html = grille([perso('2026-12-15', '10:30', '11:30', { titre: '<img src=x>', fait: true })], cours);
   assert.equal(html.match(/width:calc\(50% - 4px\)/g).length, 2);
   assert.match(html, /edt-perso fait/);
-  assert.match(html, /✓ &lt;img src=x&gt;/);
+  assert.match(html, /<span class="creneau-coche">✓<\/span> &lt;img src=x&gt;/);
   assert.doesNotMatch(html, /<img/);
 });
 

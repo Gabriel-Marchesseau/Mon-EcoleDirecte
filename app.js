@@ -4429,6 +4429,7 @@ let _creneauxEleve = '';
 let _creneauxSeq = 0, _creneauxSeqLu = 0; // une réponse plus ancienne n'écrase pas une plus récente
 let _edtView = null; // { cours, mon } : ce que la grille affiche
 
+const CRENEAU_COCHE = '<span class="creneau-coche">✓</span>';
 const CRENEAU_ICONE = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
 function _ymd(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
@@ -4503,7 +4504,7 @@ async function _enregistrerCreneaux(creneau, supprimerId) {
 function _creneauHtml(c, position, hPx) {
   const detail = hPx > 28 ? `<div class="edt-event-detail">${c.debut} – ${c.fin}</div>` : '';
   return `<div class="edt-event edt-perso${c.fait ? ' fait' : ''}" onclick="openCreneauDetail('${_escCreneau(c.id)}')" style="${position}">
-    <div class="edt-event-name">${CRENEAU_ICONE} ${c.fait ? '✓ ' : ''}${_escCreneau(c.titre)}</div>
+    <div class="edt-event-name">${c.fait ? CRENEAU_COCHE : CRENEAU_ICONE} ${_escCreneau(c.titre)}</div>
     ${detail}
   </div>`;
 }
@@ -4523,7 +4524,13 @@ function _creneauDialog(html) {
   overlay.className = 'dlg-overlay';
   overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
-  overlay.innerHTML = `<div class="creneau-dlg">
+  // Ctrl+Entrée (Cmd sur Mac) : enregistre le formulaire, y compris depuis la note
+  overlay.onkeydown = e => {
+    if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    document.getElementById('creneau-save')?.click(); // absent du détail ; sans effet s'il est déjà en cours
+  };
+  overlay.innerHTML = `<div class="creneau-dlg" tabindex="-1">
     <button class="creneau-close" onclick="document.getElementById('creneau-dlg').remove()" aria-label="Fermer">×</button>
     ${html}
     <div id="creneau-dlg-status" class="creneau-dlg-status"></div>
@@ -4550,9 +4557,10 @@ function openCreneauForm(valeurs = {}) {
     <label>Note (facultative)<textarea id="creneau-note" rows="3" maxlength="1000">${_escCreneau(valeurs.note)}</textarea></label>
     <div class="creneau-actions">
       <button class="creneau-btn" onclick="document.getElementById('creneau-dlg').remove()">Annuler</button>
-      <button class="creneau-btn primaire" onclick="saveCreneauForm(this, '${_escCreneau(valeurs.id || '')}')">Enregistrer</button>
+      <button id="creneau-save" class="creneau-btn primaire" title="Ctrl+Entrée" onclick="saveCreneauForm(this, '${_escCreneau(valeurs.id || '')}')">Enregistrer</button>
     </div>`);
-  if (!valeurs.id) setTimeout(() => document.getElementById('creneau-titre')?.focus(), 50);
+  // En modification, le focus va sur la fenêtre (Ctrl+Entrée) sans ouvrir le clavier du téléphone
+  setTimeout(() => document.querySelector(valeurs.id ? '#creneau-dlg .creneau-dlg' : '#creneau-titre')?.focus(), 50);
 }
 
 async function saveCreneauForm(bouton, id) {
@@ -4590,7 +4598,7 @@ function openCreneauDetail(id) {
   const jour = new Date(`${c.date}T00:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   _creneauDialog(`
     <div class="creneau-titre">${_escCreneau(c.titre)}</div>
-    <div class="creneau-quand">${jour}, ${c.debut} → ${c.fin}${c.fait ? ' · Fait ✓' : ''}</div>
+    <div class="creneau-quand">${jour}, ${c.debut} → ${c.fin}${c.fait ? ` · <span class="creneau-coche">✓ Fait</span>` : ''}</div>
     ${c.note ? `<div class="creneau-note">${_escCreneau(c.note)}</div>` : ''}
     <div class="creneau-actions">
       <button class="creneau-btn danger" onclick="deleteCreneau(this, '${_escCreneau(c.id)}')">Supprimer</button>

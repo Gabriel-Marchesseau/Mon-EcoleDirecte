@@ -226,8 +226,8 @@ body.dark .postit-content [style*="background"] { background: transparent !impor
 
 ## EDT — créneaux personnels
 - **Compte élève seulement** (`_creneauxActifs()`) : jamais en vue enfant ni sur un compte parent. Bloc « Créneaux personnels » d'app.js, après `renderEdtGrid()`
-- Ajout : toucher un espace libre (`edtSlotClick`, une heure, au quart d'heure) ou bouton `#edt-add-btn` « + ». Détail : Supprimer / Modifier / Fait. Dialogs `.creneau-dlg` (style.css, variables de thème)
-- Apparence `.edt-perso` : pointillés violets, crayon SVG (masqué ≤ 667px, titre sur plusieurs lignes), `.fait` estompé avec « ✓ ». Chevauchement : côte à côte, via `_layoutEdtDay()`
+- Ajout : toucher un espace libre (`edtSlotClick`, une heure, au quart d'heure) ou bouton `#edt-add-btn` « + ». Détail : Supprimer / Modifier / Fait. Ctrl+Entrée (Cmd+Entrée) enregistre le formulaire. Dialogs `.creneau-dlg` (style.css, variables de thème)
+- Apparence `.edt-perso` : pointillés violets, crayon SVG (masqué ≤ 667px, titre sur plusieurs lignes), `.fait` : bordure et coche vertes en gras (`.creneau-coche`), jamais grisé même un jour passé. Chevauchement : côte à côte, via `_layoutEdtDay()`
 - `renderEdtGrid(cours, monday, perso)` : la grille s'allonge jusqu'à l'heure de fin du dernier créneau **de la semaine affichée** (22h au plus, `_edtFinH` suit pour la ligne « heure actuelle ») ; samedi et dimanche n'apparaissent que s'ils portent un créneau. Les cours y sont rangés **par date**, pas par jour de semaine (la plage demandée à EcoleDirecte contient le dimanche précédent)
 - `paintEdt()` réaffiche la grille à partir de `_edtView` (cours + lundi), sans refaire de requête ; `loadCreneaux()` est lancé par `runEdt()` sans être attendu
 - Titre et note échappés (`_escCreneau`) : saisie libre

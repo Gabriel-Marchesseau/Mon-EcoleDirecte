@@ -286,7 +286,13 @@
   /* Créneaux personnels : pointillés violets, pour ne pas les confondre avec un cours */
   .edt-perso { background: #f5f3ff; border: 1.5px dashed #7c3aed; color: #4c1d95; }
   body.dark .edt-perso { background: #2e2350; border-color: #a78bfa; color: #ddd6fe; }
-  .edt-perso.fait { opacity: 0.6; }
+  /* Fait : bordure et coche vertes. Jamais grisé, même un jour passé, pour que le vert se voie */
+  .edt-perso.fait, body.dark .edt-perso.fait { border-color: #16a34a; }
+  .edt-day-col.past .edt-perso.fait, body.dark .edt-day-col.past .edt-perso.fait { filter: none; }
+  .creneau-coche { color: #15803d; font-weight: 800; font-size: 1.25em; line-height: 1; }
+  body.dark .creneau-coche, body.dark .edt-day-col.past .edt-perso .creneau-coche { color: #4ade80 !important; }
+  .edt-day-col.past .edt-perso .creneau-coche { color: #15803d !important; }
+  .creneau-dlg:focus { outline: none; }
   /* Jour passé : grisé comme un cours, mais encore lisible (à cocher « Fait » après coup) */
   body.dark .edt-day-col.past .edt-perso { filter: grayscale(60%) brightness(0.8); }
   body.dark .edt-day-col.past .edt-perso .edt-event-name,
