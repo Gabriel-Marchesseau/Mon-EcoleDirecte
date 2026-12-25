@@ -57,3 +57,13 @@ test('mot de passe refusé : une seule tentative', async () => {
   assert.match(erreur, /505/);
   assert.equal(appels.filter(a => /login\.awp\?v=/.test(a.chemin)).length, 1);
 });
+
+test('réponse qui n\'est pas du JSON : l\'étape est nommée, le contenu n\'est pas recopié', async () => {
+  const rapport = [];
+  const appeler = async chemin => chemin.includes('gtk=1')
+    ? { statut: 200, entetes: {}, texte: 'pas du JSON' }
+    : { statut: 403, entetes: { 'content-type': 'text/html' }, texte: '<html><title>Accès refusé</title>SECRET</html>' };
+  const erreur = await essai({ appeler, demander: async () => 'x', dire() {}, noter: t => rapport.push(t) }).catch(e => e.message);
+  assert.match(erreur, /réponse illisible à \/v3\/login\.awp \(HTTP 403, text\/html, \d+ caractères, page « Accès refusé »\)/);
+  assert.doesNotMatch(erreur, /SECRET/);
+});

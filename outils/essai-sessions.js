@@ -32,7 +32,7 @@ function requete(chemin, { methode = 'POST', entetes = {}, corps } = {}) {
     } }, res => {
       let texte = '';
       res.setEncoding('utf8');
-      res.on('data', d => { texte += d; }).on('end', () => resolve({ entetes: res.headers, texte }));
+      res.on('data', d => { texte += d; }).on('end', () => resolve({ statut: res.statusCode, entetes: res.headers, texte }));
     });
     req.setTimeout(30000, () => req.destroy(new Error('EcoleDirecte ne répond pas')));
     req.on('error', reject);
@@ -42,6 +42,14 @@ function requete(chemin, { methode = 'POST', entetes = {}, corps } = {}) {
 
 const decoder = s => Buffer.from(String(s), 'base64').toString('utf8');
 const donnees = objet => `data=${encodeURIComponent(JSON.stringify(objet))}`;
+
+// De quoi comprendre une réponse qui n'est pas du JSON, sans recopier son contenu (données personnelles) :
+// seulement le titre d'une page HTML. L'adresse est donnée sans ses paramètres ni ses numéros.
+function illisible(chemin, r) {
+  const titre = /<title>([^<]{0,80})/i.exec(r.texte)?.[1].trim();
+  return `réponse illisible à ${chemin.split('?')[0].replace(/\/\d+(?=\/|\.)/g, '/…')} (HTTP ${r.statut}, `
+    + `${r.entetes['content-type'] || 'sans type'}, ${r.texte.length} caractères${titre ? `, page « ${titre} »` : ''})`;
+}
 
 async function essai({ appeler = requete, demander, dire, noter, attendre }) {
   // Un « appareil » : ses propres cookies, comme le téléphone ou la VM.
@@ -57,7 +65,9 @@ async function essai({ appeler = requete, demander, dire, noter, attendre }) {
       }
       if (cookies.GTK) gtk = cookies.GTK;
       let d = {};
-      if (r.texte) try { d = JSON.parse(r.texte); } catch { throw new Error('réponse illisible d\'EcoleDirecte'); }
+      const texte = r.texte.replace(/^\uFEFF/, '').trim();
+      // La demande du jeton GTK ne sert qu'à ses cookies : son corps n'est pas lu (l'appli fait de même)
+      if (texte && !chemin.includes('gtk=1')) try { d = JSON.parse(texte); } catch { throw new Error(illisible(chemin, r)); }
       return d;
     };
   }
