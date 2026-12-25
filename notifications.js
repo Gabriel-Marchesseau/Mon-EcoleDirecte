@@ -19,11 +19,19 @@ async function _appelPush(suite, corps) {
   const headers = {};
   if (token) headers['X-Token'] = token;
   if (twoFaToken) headers['2fa-token'] = twoFaToken;
-  let d;
-  try {
+  const demander = async () => {
     const resp = await fetch(`${getProxy()}/push/${suite}`, { method: corps ? 'POST' : 'GET', headers, body: corps && JSON.stringify(corps) });
-    d = await resp.json();
-  } catch { throw new Error('serveur injoignable'); }
+    return resp.json();
+  };
+  let d;
+  try { d = await demander(); }
+  catch (premiere) {
+    // Des échecs passagers ont été vus, cause inconnue : un second essai, la première erreur en console
+    console.warn(`Notifications, /push/${suite} : ${premiere.message}. Nouvel essai.`);
+    await new Promise(suite2 => setTimeout(suite2, 1000));
+    try { d = await demander(); }
+    catch { throw new Error('serveur injoignable'); }
+  }
   if (d.code !== 200) throw new Error(d.message || `code ${d.code}`);
   return d.data;
 }

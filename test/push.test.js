@@ -11,6 +11,7 @@ const webPush = require('../web-push');
 const { creerPush, aRappeler, heureDeParis } = require('../push-serveur');
 const { creerCoffre } = require('../coffre');
 const { creerClientEd, texte } = require('../veilleur-ed');
+const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -561,4 +562,26 @@ test('le proxy sert notifications.js, branche les routes et démarre les rappels
   assert.match(proxy, /await push\.route\(req, res, parsedUrl\.pathname\)/);
   assert.match(proxy, /if \(push\) push\.demarrer\(\)/);
   assert.match(fs.readFileSync(path.join(ROOT, 'ecoledirecte.html'), 'utf8'), /app\.js\?v=__VERSION__"><\/script>\s*<script src="\/notifications\.js/);
+});
+
+test('navigateur : un échec passager est réessayé une fois ; un refus du serveur ne l\'est pas', async () => {
+  const reponses = [];
+  let appels = 0;
+  const contexte = {
+    console: { warn() {} }, token: 't', twoFaToken: '', getProxy: () => '', setTimeout: f => f(), URLSearchParams,
+    fetch: async () => { appels++; const r = reponses.shift(); if (r instanceof Error) throw r; return { json: async () => r }; },
+  };
+  vm.createContext(contexte);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'notifications.js'), 'utf8'), contexte);
+  const demander = () => contexte._appelPush('appareil', { endpoint: '' });
+
+  reponses.push(new Error('Failed to fetch'), { code: 200, data: 'ok' });
+  assert.equal(await demander(), 'ok');
+  assert.equal(appels, 2);
+  reponses.push(new Error('a'), new Error('b'));
+  await assert.rejects(demander(), /serveur injoignable/);
+  assert.equal(appels, 4);
+  reponses.push({ code: 400, message: 'refus' });
+  await assert.rejects(demander(), /refus/);
+  assert.equal(appels, 5);
 });
