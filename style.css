@@ -305,6 +305,7 @@
   .settings-notifs[hidden] { display: none; }
   .settings-notifs .info { font-size: 13px; color: var(--text3); }
   .settings-notifs .notif-option { padding-left: 24px; }
+  .settings-notifs .notif-eleves { display: contents; }
   .settings-notifs .notif-avis { color: #b45309; font-weight: 500; }
   body.dark .settings-notifs .notif-avis { color: #f59e0b; }
   .settings-notifs label { display: flex; align-items: center; gap: 8px; cursor: pointer; }

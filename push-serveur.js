@@ -1,11 +1,11 @@
 // Notifications du serveur commun (VM de la Freebox) : rappels des créneaux personnels (sans aucun
-// identifiant) et nouveaux messages (le serveur interroge alors EcoleDirecte lui-même, cf. veilleur-ed.js
-// et coffre.js).
+// identifiant) ; nouveaux messages, notes, devoirs et cours annulés ou modifiés (le serveur interroge
+// alors EcoleDirecte lui-même, cf. veilleur-ed.js et coffre.js).
 //
 //   GET    /push/cle                  clé publique du serveur
 //   POST   /push/{eleveId}            abonne cet appareil aux rappels de créneaux (jeton EcoleDirecte)
-//   POST   /push/compte               abonne cet appareil aux messages (identifiants, gardés chiffrés)
-//   POST   /push/appareil             état de cet appareil, et changements (sauf activer les messages)
+//   POST   /push/compte               abonne cet appareil à ce que le serveur surveille (identifiants, gardés chiffrés)
+//   POST   /push/appareil             état de cet appareil, et changements (sans identifiants gardés : retraits seuls)
 //   POST   /push/appareil/essai       envoie une notification d'essai à cet appareil
 //   POST   /push/desabonner           retire cet appareil de tous les comptes
 //
@@ -23,7 +23,11 @@ const DELAIS = [0, 5, 15, 30, 60];
 const PREFERENCES = { delai: 15, apercu: false };
 const APPAREILS_MAX = 10;
 const PERIODE_MS = 60 * 1000;
-const RELEVE_MS = 15 * 60 * 1000;
+// Minutes entre deux relèves. « messages » est réglé par appareil, les autres par appareil et par élève.
+const PERIODES = { messages: 15, cours: 15, notes: 30, devoirs: 30 };
+const SUIVIS = ['notes', 'devoirs', 'cours'];
+const JOURS_COURS = 7;
+const CONNUS_MAX = 1000;
 const RELEVE_HEURES = [7, 21]; // heure de Paris : de 7 h à 21 h
 const ECHECS_MAX = 3;
 const REFUS_DEFINITIFS = [505, 250]; // mot de passe refusé, question de sécurité redemandée
@@ -55,14 +59,34 @@ function rappelDe(c, maintenant) {
   return { titre: c.titre, corps: `${quand} · ${c.debut} – ${c.fin}`, tag: `creneau-${c.id}`, url: '/edt', date: c.date };
 }
 
-// Sans « apercu », la notification ne dit ni de qui ni à quel sujet (écran verrouillé).
-function annonce(nouveaux, apercu) {
+// Sans « apercu », la notification ne dit ni la matière, ni de qui vient un message (écran verrouillé).
+// La valeur d'une note n'est jamais transmise.
+const MOTS = {
+  messages: { un: 'Nouveau message', plusieurs: n => `${n} nouveaux messages`, sans: 'Ouvrez Mon EcoleDirecte pour le lire.', ligne: m => `${m.de} : ${m.objet}` },
+  notes: { un: 'Nouvelle note', plusieurs: n => `${n} nouvelles notes`, sans: 'Ouvrez Mon EcoleDirecte pour la voir.', ligne: n => n.matiere },
+  devoirs: { un: 'Nouveau devoir', plusieurs: n => `${n} nouveaux devoirs`, sans: 'Ouvrez Mon EcoleDirecte pour le voir.',
+    ligne: d => `${d.interro ? 'Interro · ' : ''}${d.matiere} pour le ${jourFr(d.date)}` },
+  cours: { un: 'Cours annulé ou modifié', plusieurs: n => `${n} cours annulés ou modifiés`, sans: 'Ouvrez Mon EcoleDirecte pour voir.',
+    ligne: c => `${c.matiere} ${c.etat} · ${jourFr(c.debut.slice(0, 10))} ${c.debut.slice(11, 16)}` },
+};
+const jourFr = date => new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${date}T00:00:00Z`));
+const PAGES = { messages: '/messages', notes: '/notes', devoirs: '/devoirs', cours: '/edt' };
+
+// eleve : { id, prenom } pour un parent qui suit un enfant, sinon null.
+function annonce(type, nouveaux, apercu, eleve) {
+  const mots = MOTS[type];
+  let titre = nouveaux.length > 1 ? mots.plusieurs(nouveaux.length) : mots.un;
+  if (eleve?.prenom) titre = `${eleve.prenom} : ${titre.charAt(0).toLowerCase()}${titre.slice(1)}`;
   const corps = apercu
-    ? nouveaux.slice(0, 3).map(m => `${m.de} : ${m.objet}`).join('\n') + (nouveaux.length > 3 ? `\n… et ${nouveaux.length - 3} autres` : '')
-    : 'Ouvrez Mon EcoleDirecte pour le lire.';
-  const titre = nouveaux.length > 1 ? `${nouveaux.length} nouveaux messages` : 'Nouveau message';
-  return { titre, corps, tag: 'messages', url: '/messages?maj' };
+    ? nouveaux.slice(0, 3).map(mots.ligne).join('\n') + (nouveaux.length > 3 ? `\n… et ${nouveaux.length - 3} autres` : '')
+    : mots.sans;
+  const premier = type === 'cours' ? nouveaux.map(c => c.debut.slice(0, 10)).sort()[0] : undefined;
+  const url = `${PAGES[type]}?maj${eleve ? `&eleve=${eleve.id}` : ''}${premier ? `&date=${premier}` : ''}`;
+  return { titre, corps, tag: eleve ? `${type}-${eleve.id}` : type, url, date: premier };
 }
+
+// Ce qu'un appareil attend du serveur : « messages » ou « notes:123 ».
+const tachesDe = a => [...(a.messages ? ['messages'] : []), ...Object.entries(a.suivi || {}).flatMap(([id, types]) => types.map(t => `${t}:${id}`))];
 
 /**
  * @param dossier       dossier de données (null : notifications indisponibles)
@@ -87,8 +111,9 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     return nouvelles;
   }
 
-  // { [compte]: { preferences, appareils: [{ endpoint, p256dh, auth, creneaux, messages }],
-  //               envoyes: { rappel: instant }, releve: { connus, dernier, echecs }, avis } }
+  // { [compte]: { preferences, appareils: [{ endpoint, p256dh, auth, creneaux, messages, suivi: { élève: [types] } }],
+  //               enfants: [{ id, prenom }], envoyes: { rappel: instant },
+  //               releve: { echecs, dernier: { tâche: instant }, connus: { tâche: [clés déjà vues] } }, avis } }
   function lireComptes() {
     let comptes;
     try { comptes = JSON.parse(fs.readFileSync(fichier, 'utf8')); }
@@ -97,6 +122,11 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     for (const compte of Object.values(comptes)) {
       for (const a of compte.appareils) a.creneaux ??= compte.preferences.creneaux !== false;
       delete compte.preferences.creneaux;
+      // Fichier du lot 2 : la relève ne portait que sur les messages
+      const r = compte.releve;
+      if (r && (Array.isArray(r.connus) || typeof r.dernier !== 'object')) {
+        compte.releve = { echecs: r.echecs || 0, dernier: { messages: r.dernier || 0 }, connus: r.connus ? { messages: r.connus.map(String) } : {} };
+      }
     }
     return comptes;
   }
@@ -104,8 +134,16 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
 
   // Toute écriture efface les identifiants des comptes qui n'en ont plus besoin.
   function enregistrer(comptes) {
+    const utiles = new Set();
+    for (const [cle, compte] of Object.entries(comptes)) {
+      const voulues = new Set(compte.appareils.flatMap(tachesDe));
+      if (voulues.size) utiles.add(cle);
+      // Une tâche que plus personne ne suit est oubliée : la réactiver n'annoncera pas le passé
+      for (const memoire of [compte.releve?.connus, compte.releve?.dernier]) {
+        for (const tache of Object.keys(memoire || {})) if (!voulues.has(tache)) delete memoire[tache];
+      }
+    }
     ecrire(fichier, comptes);
-    const utiles = new Set(Object.keys(comptes).filter(c => comptes[c].appareils.some(a => a.messages)));
     coffre?.purger(utiles);
     for (const compte of connexions.keys()) if (!utiles.has(compte)) connexions.delete(compte);
   }
@@ -134,19 +172,31 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     return suite;
   }
 
+  // { élève: [types] }, limité aux élèves du compte et aux types connus.
+  function lireSuivi(suivi, enfants = []) {
+    const propre = {};
+    for (const { id } of enfants) {
+      const types = SUIVIS.filter(t => Array.isArray(suivi?.[id]) && suivi[id].includes(t));
+      if (types.length) propre[id] = types;
+    }
+    return propre;
+  }
+
   // Ajoute ou met à jour l'appareil dans ce compte (et le retire des autres).
   function rattacher(comptes, cle, appareil, types) {
     const ancien = comptes[cle]?.appareils.find(a => a.endpoint === appareil.endpoint);
     retirer(comptes, appareil.endpoint); // un appareil ne reçoit que le dernier compte qui l'a abonné
     const compte = comptes[cle] ||= compteVide();
-    compte.appareils = [...compte.appareils, { creneaux: false, messages: false, ...ancien, ...appareil, ...types }].slice(-APPAREILS_MAX);
+    compte.appareils = [...compte.appareils, { creneaux: false, messages: false, suivi: {}, ...ancien, ...appareil, ...types }].slice(-APPAREILS_MAX);
     return compte;
   }
 
   const etat = (compte, endpoint) => {
     const a = compte?.appareils.find(x => x.endpoint === endpoint);
     return {
-      abonne: !!a, creneaux: !!a?.creneaux, messages: !!a?.messages,
+      abonne: !!a, creneaux: !!a?.creneaux, messages: !!a?.messages, suivi: a?.suivi || {},
+      // Vrai : les identifiants sont gardés pour cet appareil, cocher d'autres cases n'en demande pas
+      serveur: !!(a && compte.enfants && tachesDe(a).length),
       ...PREFERENCES, ...compte?.preferences,
       avis: compte?.avis || '', messagesPossibles,
     };
@@ -170,8 +220,8 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     return joint;
   }
 
-  // ── Activation des messages : les identifiants sont vérifiés par une vraie connexion ──
-  async function activerMessages(corps) {
+  // ── Activation : les identifiants sont vérifiés par une vraie connexion ──
+  async function activer(corps) {
     if (!messagesPossibles) throw new Refus(503, 'Le serveur ne peut pas garder d\'identifiants (clé absente).');
     const appareil = lireAppareil(corps.appareil);
     const court = v => typeof v === 'string' && v.length > 0 && v.length <= 200;
@@ -188,19 +238,28 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
       if (r.code === 250) throw new Refus(400, 'EcoleDirecte redemande la question de sécurité : déconnectez-vous puis reconnectez-vous.');
       if (r.code !== 200) throw new Refus(502, `EcoleDirecte répond ${r.code}${r.message ? ` : ${r.message}` : ''}.`);
       connexion = r.connexion;
-      recus = await ed.recus(connexion);
-      if (recus.code !== 200) throw new Refus(502, `Messages illisibles sur EcoleDirecte (code ${recus.code}).`);
+      if (corps.messages) {
+        recus = await ed.messages(connexion);
+        if (recus.code !== 200) throw new Refus(502, `Messages illisibles sur EcoleDirecte (code ${recus.code}).`);
+      }
     } catch (e) {
       if (e instanceof Refus) throw e;
       journal(`Notifications : ${e.message}`);
       throw new Refus(502, 'EcoleDirecte est injoignable depuis le serveur.');
     }
+    const suivi = lireSuivi(corps.suivi, connexion.enfants);
+    if (!corps.messages && !Object.keys(suivi).length) throw new Refus(400, 'Rien à surveiller.');
     const cle = `${connexion.eleve ? '' : 'P'}${connexion.id}`;
     const comptes = lireComptes();
-    const compte = rattacher(comptes, cle, appareil, { messages: true });
+    const compte = rattacher(comptes, cle, appareil, { suivi, ...(corps.messages ? { messages: true } : {}) });
     compte.preferences = lirePreferences(corps.preferences, compte.preferences);
-    // Les messages déjà là ne sont pas annoncés
-    compte.releve = { connus: recus.messages.map(m => m.id), dernier: maintenant(), echecs: 0 };
+    compte.enfants = connexion.enfants;
+    compte.releve = { dernier: {}, connus: {}, ...compte.releve, echecs: 0 };
+    // Les messages déjà là ne sont pas annoncés ; pour le reste, la première relève ne fait que mémoriser
+    if (recus) {
+      compte.releve.connus.messages = recus.elements.map(m => m.cle);
+      compte.releve.dernier.messages = maintenant();
+    }
     delete compte.avis;
     coffre.garder(cle, secrets);
     enregistrer(comptes);
@@ -222,7 +281,7 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
       enregistrer(comptes);
       return {};
     }
-    if (commande === 'compte') return activerMessages(corps);
+    if (commande === 'compte') return activer(corps);
     if (eleveId) await controler(req, res, eleveId);
 
     // Aucun `await` entre lecture et écriture : deux appareils ne peuvent pas s'entrecroiser
@@ -249,7 +308,13 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     if (!surAppareil || !appareil) return etat(null, corps.endpoint);
     compte.preferences = lirePreferences(corps, compte.preferences);
     if (typeof corps.creneaux === 'boolean') appareil.creneaux = corps.creneaux;
-    if (corps.messages === false) { appareil.messages = false; delete compte.avis; }
+    // Sans identifiants gardés pour cet appareil, seuls les retraits sont possibles
+    const serveur = etat(compte, corps.endpoint).serveur;
+    if (typeof corps.messages === 'boolean' && (serveur || !corps.messages)) {
+      appareil.messages = corps.messages;
+      if (!corps.messages) delete compte.avis;
+    }
+    if (corps.suivi) appareil.suivi = serveur ? lireSuivi(corps.suivi, compte.enfants) : {};
     enregistrer(comptes);
     return etat(compte, corps.endpoint);
   }
@@ -280,79 +345,102 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     }
   }
 
-  // ── Nouveaux messages ──────────────────────────────────────────────────
+  // ── Ce que le serveur surveille ────────────────────────────────────────
   // Plus aucune tentative avec ces identifiants (un mot de passe faux répété bloquerait le compte) : ils
   // sont effacés, et les appareils prévenus.
   async function arreter(cle, motif) {
     const comptes = lireComptes();
     const compte = comptes[cle];
     if (!compte) return;
-    const appareils = compte.appareils.filter(a => a.messages);
-    for (const a of appareils) a.messages = false;
-    compte.avis = `Notifications de messages arrêtées : ${motif}. Réactivez-les.`;
+    const appareils = compte.appareils.filter(a => tachesDe(a).length);
+    for (const a of appareils) { a.messages = false; a.suivi = {}; }
+    compte.avis = `Notifications d'EcoleDirecte arrêtées : ${motif}. Réactivez-les.`;
     delete compte.releve;
     enregistrer(comptes);
-    journal(`Notifications : messages arrêtés pour un compte (${motif})`);
-    await livrerATous(appareils, { titre: 'Notifications de messages arrêtées', corps: `${motif}. Réactivez-les dans les Paramètres.`, tag: 'messages-arret', url: '/' }, 24 * 3600);
+    journal(`Notifications : surveillance arrêtée pour un compte (${motif})`);
+    await livrerATous(appareils, { titre: 'Notifications arrêtées', corps: `${motif}. Réactivez-les dans les Paramètres.`, tag: 'surveillance-arret', url: '/' }, 24 * 3600);
   }
 
-  // Liste des reçus, en se reconnectant si le jeton n'est plus accepté. null : rien à faire cette fois.
-  async function releverCompte(cle) {
-    let connexion = connexions.get(cle);
-    if (connexion) {
-      const r = await ed.recus(connexion);
-      if (r.code === 200) return r.messages;
-      connexions.delete(cle);
-      if (!JETON_PERIME.includes(r.code)) { journal(`Notifications : messages, code ${r.code}`); return null; }
-    }
+  // Connexion avec les identifiants gardés. null : plus rien à demander à ce compte cette fois.
+  async function reconnecter(cle) {
     const secrets = coffre.lire(cle);
     if (!secrets) { await arreter(cle, 'les identifiants gardés sont illisibles'); return null; }
     const r = await ed.connecter(secrets);
+    const comptes = lireComptes();
+    const compte = comptes[cle];
+    if (!compte?.releve) return null;
     if (r.code !== 200) {
-      const comptes = lireComptes();
-      const releve = comptes[cle]?.releve;
-      if (!releve) return null;
-      releve.echecs++;
+      compte.releve.echecs++;
       enregistrer(comptes);
       journal(`Notifications : connexion refusée, code ${r.code}`);
-      if (REFUS_DEFINITIFS.includes(r.code) || releve.echecs >= ECHECS_MAX) {
+      if (REFUS_DEFINITIFS.includes(r.code) || compte.releve.echecs >= ECHECS_MAX) {
         await arreter(cle, r.code === 250 ? 'EcoleDirecte redemande la question de sécurité' : `EcoleDirecte refuse la connexion (code ${r.code})`);
       }
       return null;
     }
+    compte.releve.echecs = 0;
+    compte.enfants = r.connexion.enfants;
+    enregistrer(comptes);
     connexions.set(cle, r.connexion);
-    const liste = await ed.recus(r.connexion);
-    if (liste.code !== 200) { journal(`Notifications : messages, code ${liste.code}`); return null; }
-    return liste.messages;
+    return r.connexion;
   }
 
-  async function passerMessages() {
+  // Une lecture, en se reconnectant si le jeton n'est plus accepté. false : arrêter ce compte pour cette fois.
+  async function demander(cle, lecture) {
+    let connexion = connexions.get(cle);
+    if (connexion) {
+      const r = await lecture(connexion);
+      if (r.code === 200) return r.elements;
+      if (!JETON_PERIME.includes(r.code)) { journal(`Notifications : lecture refusée, code ${r.code}`); return null; }
+      connexions.delete(cle);
+    }
+    connexion = await reconnecter(cle);
+    if (!connexion) return false;
+    const r = await lecture(connexion);
+    if (r.code !== 200) { journal(`Notifications : lecture refusée, code ${r.code}`); return null; }
+    return r.elements;
+  }
+
+  async function passerTache(cle, tache, instant) {
+    const [type, eleveId] = tache.split(':');
+    const jour = decalage => new Date(heureDeParis(instant) + decalage * 86400000).toISOString().slice(0, 10);
+    const elements = await demander(cle, connexion => type === 'messages' ? ed.messages(connexion)
+      : type === 'cours' ? ed.cours(connexion, eleveId, jour(0), jour(JOURS_COURS - 1))
+      : ed[type](connexion, eleveId));
+    if (!elements) return elements;
+
+    const compte = lireComptes()[cle]; // relu : désactivé pendant la lecture ?
+    const appareils = compte?.appareils.filter(a => tachesDe(a).includes(tache));
+    if (!appareils?.length) return null;
+    const connus = compte.releve?.connus?.[tache];
+    // Première relève d'une tâche : on mémorise sans rien annoncer
+    const nouveaux = connus ? elements.filter(e => !e.lu && !connus.includes(e.cle)) : [];
+    const enfant = cle.startsWith('P') && eleveId ? compte.enfants?.find(e => e.id === eleveId) : null;
+    const joint = !nouveaux.length || await livrerATous(appareils, annonce(type, nouveaux, compte.preferences.apercu, enfant), 24 * 3600);
+
+    const comptes = lireComptes();
+    if (!comptes[cle]?.releve) return null;
+    const aRefaire = joint ? [] : nouveaux.map(e => e.cle); // aucun appareil joint : à annoncer plus tard
+    const vus = [...elements.map(e => e.cle), ...(connus || [])].filter(c => !aRefaire.includes(c));
+    comptes[cle].releve.connus[tache] = [...new Set(vus)].slice(0, CONNUS_MAX);
+    enregistrer(comptes);
+    return elements;
+  }
+
+  async function passerSurveillance() {
     const instant = maintenant();
     const heure = new Date(heureDeParis(instant)).getUTCHours();
     if (!messagesPossibles || heure < RELEVE_HEURES[0] || heure >= RELEVE_HEURES[1]) return;
     for (const [cle, compte] of Object.entries(lireComptes())) {
-      if (!compte.appareils.some(a => a.messages) || instant - (compte.releve?.dernier || 0) < RELEVE_MS - 30000) continue;
+      const dues = [...new Set(compte.appareils.flatMap(tachesDe))]
+        .filter(t => instant - (compte.releve?.dernier?.[t] || 0) >= PERIODES[t.split(':')[0]] * 60000 - 30000);
+      if (!dues.length) continue;
       try {
-        const marque = lireComptes(); // noté avant l'appel : une panne ne rapproche pas les tentatives
+        const marque = lireComptes(); // noté avant les appels : une panne ne rapproche pas les tentatives
         if (!marque[cle]) continue;
-        marque[cle].releve = { connus: null, echecs: 0, ...marque[cle].releve, dernier: instant };
+        marque[cle].releve = { echecs: 0, connus: {}, ...marque[cle].releve, dernier: { ...marque[cle].releve?.dernier, ...Object.fromEntries(dues.map(t => [t, instant])) } };
         enregistrer(marque);
-        const messages = await releverCompte(cle);
-        if (!messages) continue;
-        const releve = lireComptes()[cle]?.releve;
-        if (!releve) continue;
-        const nouveaux = releve.connus ? messages.filter(m => !m.lu && !releve.connus.includes(m.id)) : [];
-        const actuel = lireComptes()[cle]; // relu : désactivé pendant la lecture ?
-        const appareils = actuel.appareils.filter(a => a.messages);
-        if (!appareils.length) continue;
-        const joint = !nouveaux.length || await livrerATous(appareils, annonce(nouveaux, actuel.preferences.apercu), 24 * 3600);
-        const comptes = lireComptes();
-        if (!comptes[cle]?.releve) continue;
-        // Aucun appareil joint : les nouveaux restent à annoncer
-        const annonces = joint ? [] : nouveaux.map(m => m.id);
-        const connus = [...messages.map(m => m.id), ...(releve.connus || [])].filter(id => !annonces.includes(id));
-        comptes[cle].releve = { connus: [...new Set(connus)].slice(0, 500), dernier: instant, echecs: 0 };
-        enregistrer(comptes);
+        for (const tache of dues) if (await passerTache(cle, tache, instant) === false) break;
       } catch (e) { journal(`Notifications : ${e.message}`); } // réseau : on réessaiera, sans compter d'échec
     }
   }
@@ -369,7 +457,7 @@ function creerPush({ dossier, verifierAcces, journal, coffre, ed, envoyer = webP
     };
   };
   const verifier = unSeulALaFois(passerCreneaux);
-  const relever = unSeulALaFois(passerMessages);
+  const relever = unSeulALaFois(passerSurveillance);
 
   // Rend true si la demande était pour les notifications (et qu'une réponse est partie).
   async function route(req, res, chemin) {

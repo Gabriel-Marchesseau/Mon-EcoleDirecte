@@ -217,14 +217,17 @@ const SECRETS = { identifiant: 'SECRET-ID', motdepasse: 'SECRET-MDP', fa: [{ cn:
 let ed, cleCoffre;
 
 function fauxEd() {
-  const f = { messages: [{ id: 1, lu: false, de: 'Mme Ancienne', objet: 'Déjà là' }], codeLogin: 200, connexions: [], jetonValide: true, panne: false, eleve: false };
+  const f = { boite: [{ cle: '1', lu: false, de: 'Mme Ancienne', objet: 'Déjà là' }], codeLogin: 200, connexions: [], lectures: [], jetonValide: true, panne: false, eleve: false,
+    enfants: [{ id: '11', prenom: 'Gabriel' }, { id: '12', prenom: 'Emilie' }], donnees: {} };
   f.connecter = async secrets => {
     if (f.panne) throw new Error('réseau coupé');
     f.connexions.push(secrets);
     f.jetonValide = true;
-    return f.codeLogin === 200 ? { code: 200, connexion: { id: f.eleve ? 11 : 7, eleve: f.eleve } } : { code: f.codeLogin, message: 'refus' };
+    return f.codeLogin === 200 ? { code: 200, connexion: { id: f.eleve ? 11 : 7, eleve: f.eleve, enfants: f.eleve ? [{ id: '11', prenom: '' }] : f.enfants } } : { code: f.codeLogin, message: 'refus' };
   };
-  f.recus = async () => f.jetonValide ? { code: 200, messages: f.messages } : { code: 520 };
+  const rendre = (tache, elements) => { f.lectures.push(tache); return f.jetonValide ? { code: 200, elements } : { code: 520 }; };
+  f.messages = async () => rendre('messages', f.boite);
+  for (const type of ['notes', 'devoirs', 'cours']) f[type] = async (c, eleve) => rendre(`${type}:${eleve}`, f.donnees[`${type}:${eleve}`] || []);
   return f;
 }
 function demarrerMessages() {
@@ -237,10 +240,10 @@ function demarrerMessages() {
     maintenant: () => horloge,
   });
 }
-const activer = tel => appel('/push/compte', { appareil: tel, ...SECRETS }, null);
+const activer = (tel, demande = { messages: true }) => appel('/push/compte', { appareil: tel, ...SECRETS, ...demande }, null);
 const coffreBrut = () => fs.readFileSync(path.join(dir, 'coffre.json'), 'utf8');
 const plusTard = async (minutes = 15) => { horloge += minutes * 60000; await push.relever(); };
-const nouveau = (id, extra) => ({ id, lu: false, de: 'M. Prof', objet: 'Sortie SECRETE', ...extra });
+const nouveau = (id, extra) => ({ cle: String(id), lu: false, de: 'M. Prof', objet: 'Sortie SECRETE', ...extra });
 
 test('messages : identifiants vérifiés puis chiffrés, les messages déjà là ne sont pas annoncés', async () => {
   demarrerMessages();
@@ -256,7 +259,7 @@ test('nouveau message : annoncé une fois, sans contenu sauf si demandé ; pas l
   demarrerMessages();
   const tel = abonne();
   await activer(tel);
-  ed.messages = [nouveau(2), nouveau(3, { lu: true }), ...ed.messages];
+  ed.boite = [nouveau(2), nouveau(3, { lu: true }), ...ed.boite];
   await plusTard(5);
   assert.equal(envois.length, 0, 'moins de 15 minutes');
   await plusTard(10);
@@ -267,7 +270,7 @@ test('nouveau message : annoncé une fois, sans contenu sauf si demandé ; pas l
   assert.equal(envois[0].charge.url, '/messages?maj');
 
   await appel('/push/appareil', { endpoint: tel.endpoint, apercu: true });
-  ed.messages = [nouveau(4), nouveau(5), ...ed.messages];
+  ed.boite = [nouveau(4), nouveau(5), ...ed.boite];
   await plusTard();
   assert.equal(envois[1].charge.titre, '2 nouveaux messages');
   assert.match(envois[1].charge.corps, /M\. Prof : Sortie SECRETE/);
@@ -276,7 +279,7 @@ test('nouveau message : annoncé une fois, sans contenu sauf si demandé ; pas l
 test('envoi impossible : le message est annoncé au passage suivant', async () => {
   demarrerMessages();
   await activer(abonne());
-  ed.messages = [nouveau(2), ...ed.messages];
+  ed.boite = [nouveau(2), ...ed.boite];
   reponseService = () => 500;
   await plusTard();
   reponseService = () => 201;
@@ -288,7 +291,7 @@ test('envoi impossible : le message est annoncé au passage suivant', async () =
 test('rien entre 21 h et 7 h', async () => {
   demarrerMessages();
   await activer(abonne());
-  ed.messages = [nouveau(2), ...ed.messages];
+  ed.boite = [nouveau(2), ...ed.boite];
   horloge = a('20:50');
   await plusTard(20); // 21:10
   horloge = a('05:00') + 24 * 3600000; // le lendemain
@@ -307,7 +310,7 @@ test('jeton refusé : reconnexion avec les identifiants gardés ; après un red�
   assert.equal(ed.connexions.length, 2);
   assert.deepEqual(ed.connexions[1], { ...SECRETS, jeton2fa: '' });
   demarrerMessages(); // nouveau processus : connexion en mémoire perdue
-  ed.messages = [nouveau(2), ...ed.messages];
+  ed.boite = [nouveau(2), ...ed.boite];
   await plusTard();
   assert.equal(ed.connexions.length, 1);
   assert.equal(envois.length, 1);
@@ -388,22 +391,139 @@ test('coffre : une entrée ne se déchiffre ni sous un autre compte ni avec une 
   assert.equal(creerCoffre({ dossier: dir, cle: crypto.randomBytes(32) }).lire('P7'), null);
 });
 
-test('client EcoleDirecte : GTK neuf, adresse des parents et des élèves, lecture seule, entités décodées', async () => {
+// ── Notes, devoirs, cours ──────────────────────────────────────────────────
+const SUIVI = { 11: ['cours', 'notes'], 12: ['devoirs'] };
+const note = cle => ({ cle, matiere: 'Mathématiques' });
+
+test('parent : suivi enfant par enfant, première relève muette, puis annonce avec le prénom et sans détail', async () => {
+  demarrerMessages();
+  ed.donnees['notes:11'] = [note('a')];
+  const tel = abonne();
+  const r = await activer(tel, { suivi: { ...SUIVI, 999: ['notes'], 12: ['devoirs', 'inconnu'] } });
+  assert.deepEqual([r.code, r.data.messages, r.data.serveur, r.data.suivi], [200, false, true, { 11: ['notes', 'cours'], 12: ['devoirs'] }]);
+  await push.relever();
+  assert.deepEqual(ed.lectures.sort(), ['cours:11', 'devoirs:12', 'notes:11']);
+  assert.equal(envois.length, 0);
+
+  ed.donnees['notes:11'] = [note('a'), note('b')];
+  ed.donnees['notes:12'] = [note('z')]; // non suivi
+  await plusTard(15);
+  assert.equal(envois.length, 0, 'notes toutes les 30 minutes');
+  await plusTard(15);
+  await plusTard(30);
+  assert.equal(envois.length, 1);
+  assert.deepEqual([envois[0].charge.titre, envois[0].charge.url, envois[0].charge.tag], ['Gabriel : nouvelle note', '/notes?maj&eleve=11', 'notes-11']);
+  assert.doesNotMatch(JSON.stringify(envois[0].charge), /Math/);
+});
+
+test('détails : matière, date du devoir, cours annulé ; la notification d\'un cours mène à sa semaine', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  await activer(tel, { suivi: SUIVI, preferences: { apercu: true } });
+  await push.relever();
+  ed.donnees['devoirs:12'] = [{ cle: '5', matiere: 'Anglais', interro: true, date: '2027-01-04' }];
+  ed.donnees['cours:11'] = [{ cle: 'x', matiere: 'SVT', etat: 'annulé', debut: '2027-01-05 10:00' }];
+  await plusTard(30);
+  const charges = envois.map(e => e.charge).sort((x, y) => x.titre.localeCompare(y.titre));
+  assert.equal(charges[0].titre, 'Emilie : nouveau devoir');
+  assert.match(charges[0].corps, /^Interro · Anglais pour le lun\. 4 janv\.$/);
+  assert.equal(charges[1].titre, 'Gabriel : cours annulé ou modifié');
+  assert.match(charges[1].corps, /^SVT annulé · mar\. 5 janv\. 10:00$/);
+  assert.equal(charges[1].url, '/edt?maj&eleve=11&date=2027-01-05');
+});
+
+test('élève : ses notes seulement, sans prénom', async () => {
+  demarrerMessages();
+  ed.eleve = true;
+  const r = await activer(abonne(), { suivi: { 11: ['notes'], 12: ['notes'] } });
+  assert.deepEqual(r.data.suivi, { 11: ['notes'] });
+  await push.relever();
+  ed.donnees['notes:11'] = [note('a')];
+  await plusTard(30);
+  assert.deepEqual([envois[0].charge.titre, envois[0].charge.url], ['Nouvelle note', '/notes?maj']);
+});
+
+test('ajouter et retirer des cases sans nouvelle connexion ; une case recochée n\'annonce pas le passé ; plus rien : identifiants effacés', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  await activer(tel, { suivi: { 11: ['notes'] } });
+  await push.relever();
+  const regler = corps => appel('/push/appareil', { endpoint: tel.endpoint, ...corps }, null);
+  assert.equal((await regler({ messages: true, suivi: { 11: ['notes', 'devoirs'] } })).data.messages, true);
+  assert.equal(ed.connexions.length, 1);
+  await regler({ suivi: {} });
+  ed.donnees['notes:11'] = [note('a')];
+  await regler({ suivi: { 11: ['notes'] } });
+  await plusTard(30);
+  assert.equal(envois.length, 0);
+  assert.notEqual(coffreBrut().trim(), '{}');
+  await regler({ suivi: {}, messages: false });
+  assert.equal(coffreBrut().trim(), '{}');
+  const apres = (await regler({ messages: true, suivi: { 11: ['notes'] } })).data;
+  assert.deepEqual([apres.messages, apres.suivi, apres.serveur], [false, {}, false]);
+});
+
+test('mot de passe refusé : une seule connexion même avec plusieurs choses à relever', async () => {
+  demarrerMessages();
+  await activer(abonne(), { messages: true, suivi: SUIVI });
+  ed.jetonValide = false;
+  ed.codeLogin = 505;
+  await push.relever();
+  await plusTard(30);
+  assert.equal(ed.connexions.length, 2);
+  assert.equal(coffreBrut().trim(), '{}');
+});
+
+test('fichier du lot 2 : les messages déjà connus ne sont pas réannoncés', async () => {
+  demarrerMessages();
+  const tel = abonne();
+  await activer(tel);
+  const comptes = stock();
+  delete comptes.P7.enfants;
+  delete comptes.P7.appareils[0].suivi;
+  comptes.P7.releve = { connus: [1], dernier: horloge, echecs: 0 };
+  fs.writeFileSync(path.join(dir, 'push-abonnements.json'), JSON.stringify(comptes));
+  assert.equal((await etatDe(tel.endpoint)).serveur, false, 'enfants inconnus : repasser par /compte');
+  await plusTard();
+  assert.equal(envois.length, 0);
+  ed.boite = [nouveau(2), ...ed.boite];
+  await plusTard();
+  assert.equal(envois.length, 1);
+});
+
+test('client EcoleDirecte : GTK neuf, enfants du compte, adresses en lecture seule, ce qui est retenu', async () => {
   for (const [typeCompte, base] of [['1', 'familles'], ['E', 'eleves']]) {
     const appels = [];
+    const reponses = {
+      login: { code: 200, token: 'J', data: { accounts: [{ id: 7, typeCompte, profile: { eleves: [{ id: 11, prenom: 'Ga&euml;l' }] } }] } },
+      messages: { code: 200, data: { messages: { received: [{ id: 1, read: false, subject: 'R&eacute;union &#39;CM2&#39;', from: { civilite: 'M.', nom: 'Prof' } }] } } },
+      notes: { code: 200, data: { notes: [{ id: 3, libelleMatiere: 'SVT', valeur: '18' }] } },
+      cahierdetexte: { code: 200, data: { '2027-01-04': [{ idDevoir: 9, matiere: 'Anglais', interrogation: false }] } },
+      emploidutemps: { code: 200, data: [
+        { codeMatiere: 'SVT', matiere: 'SVT', start_date: '2027-01-05 10:00', isAnnule: true },
+        { codeMatiere: 'FR', matiere: 'Français', start_date: '2027-01-05 11:00' },
+        { typeCours: 'CONGE', start_date: '2027-01-06 00:00', isModifie: true },
+      ] },
+    };
     const client = creerClientEd({
       apiVersion: '9', newSession: () => ({ neuve: true }), initSession: async s => { appels.push(['gtk', s.neuve]); },
       apiRequest: async (session, methode, chemin, corps, entetes) => {
         appels.push([methode, chemin, entetes]);
-        return { status: 200, body: JSON.stringify(chemin.includes('login') ? { code: 200, token: 'J', data: { accounts: [{ id: 7, typeCompte }] } }
-          : { code: 200, data: { messages: { received: [{ id: 1, read: false, subject: 'R&eacute;union &#39;CM2&#39;', from: { civilite: 'M.', nom: 'Prof' } }] } } }) };
+        return { status: 200, body: JSON.stringify(reponses[chemin.match(/(\w+)\.awp/)[1]]) };
       },
     });
-    const r = await client.connecter({ ...SECRETS, jeton2fa: 'F' });
-    assert.deepEqual((await client.recus(r.connexion)).messages, [{ id: 1, lu: false, objet: 'Réunion \'CM2\'', de: 'M. Prof' }]);
+    const { connexion } = await client.connecter({ ...SECRETS, jeton2fa: 'F' });
+    assert.deepEqual(connexion.enfants, typeCompte === 'E' ? [{ id: '7', prenom: '' }] : [{ id: '11', prenom: 'Gaël' }]);
+    assert.deepEqual((await client.messages(connexion)).elements, [{ cle: '1', lu: false, objet: 'Réunion \'CM2\'', de: 'M. Prof' }]);
+    assert.deepEqual((await client.notes(connexion, '11')).elements, [{ cle: '3', matiere: 'SVT' }]);
+    assert.deepEqual((await client.devoirs(connexion, '11')).elements, [{ cle: '9', matiere: 'Anglais', interro: false, date: '2027-01-04' }]);
+    assert.deepEqual((await client.cours(connexion, '11', '2027-01-04', '2027-01-10')).elements, [{ cle: '2027-01-05 10:00|SVT|annulé', matiere: 'SVT', etat: 'annulé', debut: '2027-01-05 10:00' }]);
     assert.deepEqual(appels[0], ['gtk', true]);
     assert.match(appels[2][1], new RegExp(`^/v3/${base}/7/messages\\.awp\\?.*typeRecuperation=received.*verbe=get`));
     assert.deepEqual(appels[2][2], { 'X-Token': 'J', '2fa-token': 'F' });
+    assert.ok(appels.slice(2).every(a => /verbe=get&v=9$/.test(a[1])));
+    reponses.notes = { code: 210 };
+    assert.deepEqual((await client.notes(connexion, '11')).elements, []);
   }
   assert.equal(texte('&inconnu; &#x41;'), '&inconnu; A');
 });

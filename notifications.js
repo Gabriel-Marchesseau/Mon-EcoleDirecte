@@ -1,6 +1,7 @@
 // Notifications (serveur commun seulement) : onglet des Paramètres, abonnement de l'appareil et ouverture
 // depuis une notification. Côté serveur : push-serveur.js ; réception : sw.js.
-// Rappels de créneaux : compte élève. Nouveaux messages : le compte connecté, élève ou parent.
+// Rappels de créneaux : compte élève. Messages : le compte connecté. Notes, devoirs, cours : l'élève
+// connecté, ou chacun des enfants d'un compte parent.
 
 function _notifsDisponibles() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
 
@@ -56,18 +57,29 @@ async function desabonnerNotifications() {
   } catch (e) { console.warn('Désabonnement des notifications :', e.message); }
 }
 
-// Active les messages sur cet appareil : le serveur reçoit les identifiants et les garde chiffrés.
-async function _activerMessages(preferences) {
+// Demande au serveur de surveiller EcoleDirecte pour cet appareil : il reçoit les identifiants et les
+// garde chiffrés. { messages?: true, suivi?: { élève: [types] } }
+async function _confierAuServeur(demande) {
   const session = JSON.parse(localStorage.getItem('ed_session') || 'null');
   if (!session?.u || !session?.p) throw new Error('identifiants absents, reconnectez-vous');
   const abonnement = await _abonner();
   return _appelPush('compte', {
-    appareil: _appareil(abonnement), preferences,
+    appareil: _appareil(abonnement), ...demande,
     identifiant: session.u, motdepasse: session.p, fa: session.fa || [], jeton2fa: twoFaToken,
   });
 }
 
-const _CONSENTEMENT_MESSAGES = 'Pour vous prévenir appli fermée, le serveur de la maison gardera votre identifiant, votre mot de passe et votre réponse de sécurité EcoleDirecte (chiffrés), et consultera vos messages toutes les 15 minutes de 7 h à 21 h.\n\nIls sont effacés quand vous désactivez cette option. Continuer ?';
+const _CONSENTEMENT = 'Pour vous prévenir appli fermée, le serveur de la maison gardera votre identifiant, votre mot de passe et votre réponse de sécurité EcoleDirecte (chiffrés), et consultera régulièrement, de 7 h à 21 h, ce que vous cochez.\n\nIls sont effacés quand vous décochez tout. Continuer ?';
+
+const _SUIVIS = [['notes', 'Nouvelles notes'], ['devoirs', 'Nouveaux devoirs'], ['cours', 'Cours annulés ou modifiés']];
+
+// Élèves dont on peut suivre notes, devoirs et cours : soi-même, ou les enfants d'un compte parent.
+function _elevesSuivis() {
+  const acc = accountData?.accounts ? accountData.accounts[0] : accountData;
+  if (!acc) return [];
+  if (acc.typeCompte === 'E') return [{ id: String(acc.id), prenom: '' }];
+  return (acc.profile?.eleves || acc.eleves || []).map(e => ({ id: String(e.id), prenom: e.prenom || `Élève ${e.id}` }));
+}
 
 // Remplit #settings-notifs (dialog des Paramètres). Les choix s'appliquent aussitôt.
 async function renderNotifSettings(statut = '') {
@@ -88,6 +100,9 @@ async function renderNotifSettings(statut = '') {
   const permis = Notification.permission === 'granted';
   const rappels = permis && etat.creneaux;
   const messages = permis && etat.messages;
+  const suivi = permis ? etat.suivi || {} : {};
+  const eleves = etat.messagesPossibles ? _elevesSuivis() : [];
+  const surveille = messages || Object.keys(suivi).length > 0;
   const eleve = _creneauxActifs();
   const connecte = token && !sessionExpired;
   const coche = v => v ? ' checked' : '';
@@ -98,11 +113,27 @@ async function renderNotifSettings(statut = '') {
     ${eleve ? `<label><input type="checkbox" id="notif-creneaux"${coche(rappels)}${connecte || rappels ? '' : ' disabled'}> Rappels de créneaux</label>
     <label class="notif-option">Me prévenir <select id="notif-delai">${options}</select></label>` : ''}
     ${etat.messagesPossibles ? `<label><input type="checkbox" id="notif-messages"${coche(messages)}${connecte || messages ? '' : ' disabled'}> Nouveaux messages${_childEleveView ? ' (de votre compte)' : ''}</label>
-    <label class="notif-option"><input type="checkbox" id="notif-apercu"${coche(etat.apercu)}${messages ? '' : ' disabled'}> Afficher l'expéditeur et l'objet</label>` : ''}
+` : ''}
+    <div class="notif-eleves"></div>
+    ${etat.messagesPossibles ? `<label><input type="checkbox" id="notif-apercu"${coche(etat.apercu)}${surveille ? '' : ' disabled'}> Afficher les détails (expéditeur, matière…)</label>` : ''}
     ${etat.avis ? '<div class="info notif-avis"></div>' : ''}
-    <button id="notif-essai" class="btn"${rappels || messages ? '' : ' disabled'}>Envoyer une notification d'essai</button>
+    <button id="notif-essai" class="btn"${rappels || surveille ? '' : ' disabled'}>Envoyer une notification d'essai</button>
     <div id="notif-status" class="info" role="status"></div>`;
   if (etat.avis) bloc.querySelector('.notif-avis').textContent = etat.avis;
+  // Un groupe de cases par élève ; le prénom est écrit en texte, jamais en HTML
+  const zone = bloc.querySelector('.notif-eleves');
+  for (const eleve of eleves) {
+    if (eleve.prenom) zone.appendChild(Object.assign(document.createElement('div'), { className: 'info', textContent: `${eleve.prenom} :` }));
+    for (const [type, libelle] of _SUIVIS) {
+      const label = document.createElement('label');
+      if (eleve.prenom) label.className = 'notif-option';
+      const actif = !!suivi[eleve.id]?.includes(type);
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: actif, disabled: !(connecte || actif) });
+      box.dataset.suivi = `${type}:${eleve.id}`;
+      label.append(box, ` ${libelle}`);
+      zone.appendChild(label);
+    }
+  }
   const status = bloc.querySelector('#notif-status');
   status.textContent = statut;
 
@@ -117,22 +148,40 @@ async function renderNotifSettings(statut = '') {
     await renderNotifSettings(message);
   };
   // Décocher le dernier type désabonne le navigateur
-  const retirer = async type => {
-    const e = await _appelPush('appareil', { endpoint: await endpoint(), [type]: false });
-    if (!e.creneaux && !e.messages) await desabonnerNotifications();
+  const retirer = async changement => {
+    const e = await _appelPush('appareil', { endpoint: await endpoint(), ...changement });
+    if (!e.creneaux && !e.messages && !Object.keys(e.suivi || {}).length) await desabonnerNotifications();
+  };
+  // Identifiants déjà gardés pour cet appareil : un simple réglage, sans nouvelle connexion à EcoleDirecte
+  const confier = async (demande, reglage) => {
+    if (etat.serveur) return _appelPush('appareil', { endpoint: await endpoint(), ...reglage });
+    return _confierAuServeur(demande);
+  };
+  const accepte = el => {
+    if (!el.checked || etat.serveur || window.confirm(_CONSENTEMENT)) return true;
+    el.checked = false;
+    return false;
   };
   const brancher = (id, evenement, fonction) => { const el = bloc.querySelector(id); if (el) el[evenement] = () => fonction(el); };
 
   brancher('#notif-creneaux', 'onchange', el => agir(el, '', el.checked ? 'Rappels activés sur cet appareil.' : 'Rappels désactivés sur cet appareil.', async () => {
-    if (!el.checked) return retirer('creneaux');
+    if (!el.checked) return retirer({ creneaux: false });
     const delai = Number(bloc.querySelector('#notif-delai').value);
     const abonnement = await _abonner();
     await _appelPush(getEleveId(), { appareil: _appareil(abonnement), preferences: { delai } });
   }));
   brancher('#notif-messages', 'onchange', el => {
-    if (el.checked && !window.confirm(_CONSENTEMENT_MESSAGES)) { el.checked = false; return; }
-    return agir(el, el.checked ? 'Vérification auprès d\'EcoleDirecte…' : '', el.checked ? 'Messages activés sur cet appareil.' : 'Messages désactivés sur cet appareil.',
-      () => el.checked ? _activerMessages() : retirer('messages'));
+    if (!accepte(el)) return;
+    return agir(el, el.checked && !etat.serveur ? 'Vérification auprès d\'EcoleDirecte…' : '', el.checked ? 'Messages activés sur cet appareil.' : 'Messages désactivés sur cet appareil.',
+      () => el.checked ? confier({ messages: true }, { messages: true }) : retirer({ messages: false }));
+  });
+  zone.querySelectorAll('input').forEach(el => el.onchange = () => {
+    if (!accepte(el)) return;
+    const [type, id] = el.dataset.suivi.split(':');
+    const choix = { ...suivi, [id]: [...(suivi[id] || []).filter(t => t !== type), ...(el.checked ? [type] : [])] };
+    if (!choix[id].length) delete choix[id];
+    return agir(el, el.checked && !etat.serveur ? 'Vérification auprès d\'EcoleDirecte…' : '', 'Réglage enregistré.',
+      () => el.checked ? confier({ suivi: choix }, { suivi: choix }) : retirer({ suivi: choix }));
   });
   // Sans abonnement, le délai choisi sera envoyé à l'activation
   if (etat.abonne) brancher('#notif-delai', 'onchange', el => agir(el, '', 'Délai enregistré.', async () => _appelPush('appareil', { endpoint: await endpoint(), delai: Number(el.value) })));
@@ -140,24 +189,61 @@ async function renderNotifSettings(statut = '') {
   brancher('#notif-essai', 'onclick', el => agir(el, '', 'Essai envoyé.', async () => _appelPush('appareil/essai', { endpoint: await endpoint() })));
 }
 
-// Ouvert depuis une notification de message : la liste gardée en cache daterait d'avant.
-function _oublierMessages() {
+// ── Ouverture depuis une notification ──────────────────────────────────
+// Adresse : /messages, /notes, /devoirs ou /edt, puis ?maj (&eleve=…, &date=… pour un cours).
+function _compte() {
   let compte = accountData;
   try { compte ||= JSON.parse(localStorage.getItem('ed_session') || 'null')?.accountData; } catch {}
-  const acc = compte?.accounts ? compte.accounts[0] : compte;
-  const id = _childEleveView?.id || acc?.id;
-  return id ? edCache.delete(`messages:${id}:`) : Promise.resolve();
+  return compte?.accounts ? compte.accounts[0] : compte;
 }
-if (typeof location !== 'undefined' && location.pathname === '/messages' && location.search === '?maj') _oublierMessages();
+
+// La liste gardée en cache daterait d'avant la nouveauté.
+function _oublierCache(onglet, params) {
+  const eleveId = params.get('eleve') || _childEleveView?.id || _compte()?.id;
+  if (!eleveId) return Promise.resolve();
+  if (onglet === 'messages') return edCache.delete(`messages:${eleveId}:`);
+  if (onglet !== 'edt') return edCache.delete(`${onglet}:${eleveId}`);
+  const date = params.get('date');
+  if (!date) return Promise.resolve();
+  // Même clé que runEdt()
+  const lundi = new Date(`${date}T00:00:00`);
+  lundi.setDate(lundi.getDate() - (lundi.getDay() + 6) % 7);
+  return edCache.delete(`edt:${eleveId}:${lundi.toISOString().substring(0, 10)}`);
+}
+
+// Appli pas encore ouverte : préparer la vue (enfant concerné, ou compte parent pour ses messages)
+// avant que la session soit restaurée.
+if (typeof location !== 'undefined' && location.search?.startsWith('?maj')) {
+  const params = new URLSearchParams(location.search);
+  const onglet = location.pathname.slice(1);
+  const compte = _compte();
+  if (compte && compte.typeCompte !== 'E') {
+    const vue = `ed_child_view_${compte.id || compte.idLogin || 'default'}`;
+    if (params.get('eleve')) localStorage.setItem(vue, params.get('eleve'));
+    else if (onglet === 'messages') localStorage.removeItem(vue);
+  }
+  _oublierCache(onglet, params);
+}
 
 // Notification touchée alors que l'appli est ouverte (cf. sw.js)
 if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener('message', async e => {
     if (e.data?.type !== 'ouvrir') return;
-    const onglet = ROUTE_TO_TAB[e.data.url.split('?')[0]];
-    if (!onglet || !_currentTabs.some(t => t.id === onglet)) return;
-    if (onglet === 'messages') await _oublierMessages();
-    switchTab(onglet);
+    const [chemin, requete = ''] = e.data.url.split('?');
+    const onglet = ROUTE_TO_TAB[chemin];
+    if (!onglet) return;
+    const params = new URLSearchParams(requete);
+    if (params.has('maj')) await _oublierCache(onglet, params);
+    // Compte parent : passer à la vue de l'enfant concerné, ou revenir au compte pour ses messages
+    const compte = _compte();
+    const vue = params.get('eleve') || (onglet === 'messages' ? '' : null);
+    if (compte && compte.typeCompte !== 'E' && vue !== null && String(_childEleveView?.id || '') !== vue) {
+      const choix = document.getElementById('child-account-selector');
+      if (choix) choix.value = vue;
+      switchChildAccountView(vue, onglet);
+    } else if (_currentTabs.some(t => t.id === onglet)) {
+      switchTab(onglet);
+    } else return;
     if (onglet === 'edt' && e.data.date) _afficherSemaineDe(e.data.date);
   });
 }

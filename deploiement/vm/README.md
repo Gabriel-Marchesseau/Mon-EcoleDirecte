@@ -9,7 +9,7 @@ n'est enregistré sur la VM** ; ils ne font qu'y passer, d'où l'absence de vers
 garde : les **créneaux personnels** que les élèves ajoutent à leur emploi du temps, dans
 `/var/lib/mon-ecoledirecte/creneaux-<élève>.json`. Ils survivent aux mises à jour ; aucune sauvegarde n'en est faite.
 Au même endroit, les abonnements aux **notifications** (`push-abonnements.json`), les clés du serveur
-(`push-cles.json`) et, pour les personnes qui activent les notifications de messages, leurs identifiants
+(`push-cles.json`) et, pour les personnes qui demandent à être prévenues des messages, notes, devoirs ou cours, leurs identifiants
 EcoleDirecte chiffrés (`coffre.json`). La clé, `/etc/mon-ecoledirecte/coffre.key`, est créée par
 `installer.sh`. **Qui copie le disque de la VM a les deux** : le garder hors de portée des partages.
 La VM doit pouvoir joindre en HTTPS le service de notification du navigateur (`fcm.googleapis.com` pour

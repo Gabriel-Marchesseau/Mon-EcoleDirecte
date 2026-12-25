@@ -111,11 +111,11 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 
 ## Paramètres — Notifications (serveur commun)
 - Bloc `#settings-notifs` (`.settings-notifs`, style.css), rempli par `renderNotifSettings()` (notifications.js) ; caché hors serveur commun
-- « Rappels de créneaux » + délai (compte élève, hors vue enfant) ; « Nouveaux messages » (compte connecté, élève ou parent) + « Afficher l'expéditeur et l'objet » ; essai. Appliqués aussitôt, sans « Valider » ; l'état affiché vient du serveur
-- Cocher les messages demande une confirmation qui dit ce que le serveur gardera ; les identifiants viennent de `ed_session`
+- « Rappels de créneaux » + délai (compte élève, hors vue enfant) ; « Nouveaux messages » (compte connecté) ; notes, devoirs, cours (`_elevesSuivis()` : soi-même, ou un groupe par enfant) ; « Afficher les détails » ; essai. Appliqués aussitôt, sans « Valider » ; l'état affiché vient du serveur
+- La première case qui demande au serveur de surveiller ouvre une confirmation qui dit ce qu'il gardera ; les identifiants viennent de `ed_session`. Ensuite (`etat.serveur`), cocher ne reconnecte plus
 - `.notif-avis` : raison d'un arrêt par le serveur (mot de passe changé, question de sécurité)
 - La déconnexion désabonne l'appareil (`desabonnerNotifications()` dans `logout()`), ce qui efface les identifiants si c'était le dernier
-- Notification touchée : `sw.js` ouvre l'adresse (`/edt`, `/messages?maj`), ou envoie `{type:'ouvrir'}` à la fenêtre ouverte ; pour les messages, le cache de la liste est d'abord effacé (`_oublierMessages()`)
+- Notification touchée : `sw.js` ouvre l'adresse (`/edt`, `/messages?maj`, `/notes?maj&eleve=…`), ou envoie `{type:'ouvrir'}` à la fenêtre ouverte. Le cache de l'onglet est d'abord effacé (`_oublierCache()`) et, sur un compte parent, la vue de l'enfant concerné est choisie (le compte parent pour ses messages)
 - Le navigateur intégré de Claude refuse notifications et service worker : réception à essayer sur un vrai appareil
 
 ## Paramètres — « Tester l'API EcoleDirecte »

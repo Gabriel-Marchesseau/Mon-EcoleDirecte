@@ -80,13 +80,14 @@ Rien à voir avec l'API EcoleDirecte : ce sont des routes du proxy, actives avec
 
 - `GET /push/cle` (clé publique VAPID)
 - `POST /push/{eleveId}` `{ appareil: { endpoint, p256dh, auth }, preferences?: { delai } }` : rappels de créneaux (jeton EcoleDirecte, `creerControle()`)
-- `POST /push/compte` `{ appareil, identifiant, motdepasse, fa, jeton2fa }` : messages. Les identifiants sont vérifiés par une vraie connexion, qui donne aussi le compte (`123` élève, `P123` parent)
-- `POST /push/appareil` `{ endpoint, delai?, apercu?, creneaux?, messages?: false }` : état et réglages (`messages: true` ignoré : il faut les identifiants) ; `/appareil/essai` ; `/desabonner`. Sans jeton : l'adresse d'abonnement est secrète
-- Réponse d'état : `{ abonne, creneaux, messages, delai, apercu, avis, messagesPossibles }`. `creneaux` et `messages` sont propres à l'appareil, `delai` et `apercu` au compte
+- `POST /push/compte` `{ appareil, identifiant, motdepasse, fa, jeton2fa, messages?, suivi? }` : surveillance. Les identifiants sont vérifiés par une vraie connexion, qui donne aussi le compte (`123` élève, `P123` parent) et ses élèves. `suivi` = `{ eleveId: ['notes','devoirs','cours'] }`, limité aux élèves du compte
+- `POST /push/appareil` `{ endpoint, delai?, apercu?, creneaux?, messages?, suivi? }` : état et réglages ; `/appareil/essai` ; `/desabonner`. Sans jeton : l'adresse d'abonnement est secrète. `messages: true` et `suivi` ne sont acceptés que si `serveur` est vrai (identifiants déjà gardés pour cet appareil) ; sinon passer par `/compte`
+- Réponse d'état : `{ abonne, creneaux, messages, suivi, serveur, delai, apercu, avis, messagesPossibles }`. `creneaux`, `messages` et `suivi` sont propres à l'appareil, `delai` et `apercu` au compte
 - `delai` : 0, 5, 15 (défaut), 30 ou 60 minutes. Un appareil n'est rattaché qu'au dernier compte qui l'a abonné ; 10 par compte
 - **Envoi seulement vers les services de notification connus** (`adresseAutorisee()`) : l'adresse vient du navigateur
 - Fichiers : `push-cles.json` (le perdre invalide tous les abonnements), `push-abonnements.json`, `coffre.json` (AES-256-GCM, le nom du compte authentifié avec ; purgé à chaque écriture des abonnements). Le journal ne reçoit ni adresse, ni titre, ni identifiant
-- Vérification chaque minute, heures de **Paris** quel que soit le fuseau de la VM. Créneaux : un rappel par appareil et par créneau (`id|date|debut`), réessayé si aucun appareil n'a été joint ; 404/410 retirent l'appareil. Messages : annoncés si reçus, non lus et d'un id jamais vu ; règles d'arrêt dans CLAUDE.md « Notifications »
+- Vérification chaque minute, heures de **Paris** quel que soit le fuseau de la VM. Créneaux : un rappel par appareil et par créneau (`id|date|debut`), réessayé si aucun appareil n'a été joint ; 404/410 retirent l'appareil. Surveillance : une « tâche » (`messages`, `notes:123`…) par relève, avec sa période et ses clés déjà vues (`releve.connus`) ; est annoncé ce qui a une clé jamais vue (et non lu pour un message) ; règles d'arrêt dans CLAUDE.md « Notifications »
+- Adresse ouverte par la notification : `/messages|notes|devoirs|edt?maj[&eleve=…][&date=…]` (cache oublié et vue de l'enfant choisie par notifications.js)
 - La VM garde sa connexion en mémoire et ne se reconnecte que sur 401/520/525 ou après un redémarrage
 
 ---
