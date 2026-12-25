@@ -616,7 +616,7 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
 }
 
 /* ── Profile dialog — page pleine sur mobile ≤ 667px ──────────── */
-.profile-dlg-back { display: none; }
+.profile-dlg-back, .settings-dlg-back { display: none; }
 
 /* Onglets superposés : la fenêtre garde la hauteur du plus grand, sans défilement interne */
 #pf-sections-wrapper { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -650,6 +650,12 @@ body.dark .back-pill, body.dark .split-back-btn { background: #3a3a3a; border-co
   .pf-section { display: none; }
   .pf-section.active { display: grid; visibility: visible; }
   .profile-dlg-back { display: inline-flex; flex-shrink: 0; }
+
+  /* Paramètres : page pleine aussi */
+  .settings-dlg-overlay { background: transparent !important; display: block !important; padding: 0 !important; overflow-y: auto; }
+  .settings-dlg-overlay .settings-dlg { max-width: none; max-height: none; min-height: 100vh; border-radius: 0; box-shadow: none; padding: 1rem 1.5rem; background: var(--bg) !important; }
+  .settings-dlg-close { display: none; }
+  .settings-dlg-back { display: inline-flex; flex-shrink: 0; }
 }
 
 /* Serveur commun : arrêter le serveur le couperait pour tout le monde (le proxy le refuse aussi) */

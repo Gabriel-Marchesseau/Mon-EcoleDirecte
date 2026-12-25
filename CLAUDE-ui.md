@@ -105,6 +105,7 @@ Dark mode : `color-scheme: dark` + `filter: invert(1)` sur l'icône calendrier
 
 ## Paramètres — fenêtre à onglets
 - `.settings-dlg` (520px au plus) : onglets `.sub-tabs` **Affichage** (page par défaut, sur deux colonnes, une sous 420px), **Notifications** (serveur commun seulement), **Diagnostic** ; `switchSettingsTab(id)`
+- ≤ 667px : page pleine comme le Profil (`.settings-dlg-overlay`, bouton « Retour » à la place de ×). Plein écran pour les pages où l'on navigue (Profil, Paramètres), fenêtre pour les actions courtes
 - Panneaux superposés dans une grille (`visibility`, pas `display`) : la fenêtre garde la hauteur du plus grand
 - Tous les réglages s'appliquent aussitôt, page par défaut comprise : pas de bouton « Annuler / Valider » ; fermeture par la croix ou le fond
 - Un nouveau réglage : dans l'onglet qui convient, ou un nouvel onglet dans `openSettingsDialog()`

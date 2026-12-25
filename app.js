@@ -3738,7 +3738,7 @@ function openSettingsDialog() {
   const overlay = document.createElement('div');
   overlay.style.cssText = 'position:fixed;inset:0;background:var(--overlay-bg);z-index:1000;display:flex;align-items:center;justify-content:center;padding:1.5rem';
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
-  overlay.classList.add('dlg-overlay');
+  overlay.classList.add('dlg-overlay', 'settings-dlg-overlay'); // page pleine sur mobile (style.css)
   _settingsOverlayEl = overlay;
 
   const tabBtns = _currentTabs.map(t => {
@@ -3756,8 +3756,11 @@ function openSettingsDialog() {
   dialog.className = 'settings-dlg';
   dialog.style.cssText = `background:${dlgBg};color:${dlgText}`;
   dialog.innerHTML = `
-    <button onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" aria-label="Fermer" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:${dark?'#666':'#aaa'}">×</button>
-    <div style="font-size:16px;font-weight:600;margin-bottom:12px">Paramètres</div>
+    <button class="settings-dlg-close" onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" aria-label="Fermer" style="position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:18px;color:${dark?'#666':'#aaa'}">×</button>
+    <div style="display:flex;align-items:center;margin-bottom:12px">
+      <div style="font-size:16px;font-weight:600">Paramètres</div>
+      <button class="back-pill settings-dlg-back" onclick="_settingsOverlayEl&&_settingsOverlayEl.remove()" style="margin-left:auto">${BACK_CHEVRON_SVG}Retour</button>
+    </div>
     <div class="sub-tabs settings-tabs">${ongletBtns}</div>
     <div class="settings-panels">
       <div class="settings-panel active" data-settings="affichage">
