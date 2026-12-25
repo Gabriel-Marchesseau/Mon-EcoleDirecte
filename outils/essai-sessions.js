@@ -54,9 +54,11 @@ function illisible(chemin, r) {
 async function essai({ appeler = requete, demander, dire, noter, attendre }) {
   // Un « appareil » : ses propres cookies, comme le téléphone ou la VM.
   function appareil() {
-    const cookies = {};
-    let gtk = '';
+    let cookies = {}, gtk = '';
     return async (chemin, options = {}) => {
+      // Comme proxy.js : un jeton GTK se demande sans les cookies d'avant, sinon la connexion suivante
+      // est refusée (505, « identifiant ou mot de passe invalide »)
+      if (chemin.includes('gtk=1')) { cookies = {}; gtk = ''; }
       const jarre = Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
       const r = await appeler(chemin, { ...options, entetes: { ...(gtk ? { 'X-Gtk': gtk } : {}), ...(jarre ? { Cookie: jarre } : {}), ...options.entetes } });
       for (const c of r.entetes['set-cookie'] || []) {

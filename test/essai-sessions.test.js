@@ -10,12 +10,14 @@ const b64 = s => Buffer.from(s).toString('base64');
 // `invalide` : une nouvelle connexion invalide le jeton précédent. `dureeVie` : contrôles acceptés par jeton.
 async function lancer({ invalide = false, motDePasseRefuse = false, dureeVie = Infinity } = {}) {
   const rapport = [], appels = [];
-  let numero = 0, valide = '';
+  let numero = 0, valide = '', gtks = 0;
   const controles = {};
   const appeler = async (chemin, { entetes, corps }) => {
     appels.push({ chemin, entetes });
     const json = (o, cookies) => ({ entetes: cookies ? { 'set-cookie': cookies } : {}, texte: o ? JSON.stringify(o) : '' });
-    if (chemin.includes('gtk=1')) return json(null, ['GTK=abc; path=/']);
+    // Comme le vrai : un GTK neuf n'est donné qu'à une demande sans cookie, et lui seul permet de se connecter
+    if (chemin.includes('gtk=1')) { gtks++; return json(null, entetes.Cookie ? undefined : [`GTK=g${gtks}; path=/`]); }
+    if (/login\.awp\?v=/.test(chemin) && (entetes['X-Gtk'] !== `g${gtks}` || entetes.Cookie !== `GTK=g${gtks}`)) return json({ code: 505, message: 'GTK périmé' });
     if (chemin.includes('doubleauth') && chemin.includes('verbe=get')) return json({ code: 200, data: { question: b64('SECRET-QUESTION'), propositions: [b64('SECRET-A'), b64('SECRET-B')] } });
     if (chemin.includes('doubleauth')) return json({ code: 200, data: { cn: 'SECRET-CN', cv: 'SECRET-CV' } });
     if (chemin.includes('login.awp')) {
