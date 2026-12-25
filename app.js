@@ -978,8 +978,8 @@ async function openProfile() {
     <div id="pf-status-securite" style="font-size:13px;min-height:18px;margin-top:14px;display:none"></div>
     ${isParent ? '<div id="pf-status-infos" style="font-size:13px;min-height:18px;margin-top:14px;display:none"></div>' : ''}
     <div id="pf-buttons" style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px">
-      <button id="pf-cancel-btn" onclick="this.closest('[style*=fixed]').remove()" style="padding:8px 22px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--text);font-size:14px;cursor:pointer;font-weight:500">Annuler</button>
-      <button id="pf-save-btn" onclick="const _t=document.getElementById('pf-tab-compte')?.classList.contains('active')?'compte':document.getElementById('pf-tab-securite')?.classList.contains('active')?'securite':null;if(_t)saveProfile(${loginId},_t)" style="padding:8px 22px;border-radius:8px;border:none;background:#4f46e5;color:#fff;font-size:14px;cursor:pointer;font-weight:600">Valider</button>
+      <button id="pf-cancel-btn" onclick="this.closest('[style*=fixed]').remove()" class="btn" style="height:34px;font-size:13px;padding:0 14px">Annuler</button>
+      <button id="pf-save-btn" onclick="const _t=document.getElementById('pf-tab-compte')?.classList.contains('active')?'compte':document.getElementById('pf-tab-securite')?.classList.contains('active')?'securite':null;if(_t)saveProfile(${loginId},_t)" class="btn btn-primary" style="height:34px;font-size:13px;padding:0 14px">Valider</button>
     </div>`;
 
   // ── Scroll horizontal sub-tabs profil — gradient overflow ───────────
